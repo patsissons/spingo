@@ -1,0 +1,564 @@
+// One page for a room's whole life: lobby, live game, results. The server
+// owns the state; this page draws snapshots and applies the events the room
+// channel sends in between.
+
+import { $, CATEGORY, api, avatar, ensurePlayer, getPlayer, h, lgtm, mountWho, ordinal, post, report, toast } from "./app.js";
+import { MAX_SERIES, drawGraph } from "./graph.js";
+import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
+
+const REACTIONS = ["🔥", "😂", "😱", "👏", "🙄", "💀", "🎉", "🍺"];
+const code = normaliseCode(new URLSearchParams(location.search).get("c"));
+const path = `/rooms/${code}`;
+
+let S = null; // the latest snapshot
+let skew = 0; // server clock minus this device's clock
+let lists = null;
+let resultsFor = null; // the player whose card the results screen shows
+const chatSeen = new Set();
+const resolving = new Set();
+let retryBingo = 0;
+
+const serverNow = () => Date.now() + skew;
+const playerOf = (playerId) => S.players.find((p) => p.id === playerId);
+const nameOf = (playerId) => playerOf(playerId)?.name ?? "Someone";
+const me = () => playerOf(S.me);
+const isHost = () => S.me === S.room.host;
+const eventText = (idx) => S.events[idx]?.text ?? "";
+/** Event indexes that count right now: a disputed square does not. */
+const standing = () => S.marks.filter((m) => m.state !== "disputed").map((m) => m.idx);
+const seconds = (ms) => Math.max(0, Math.ceil(ms / 1000));
+
+// ---------------------------------------------------------------- loading
+
+async function load() {
+  S = await api(path);
+  skew = S.now - Date.now();
+  render();
+}
+
+let reloadTimer = 0;
+function reload() {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => load().catch(report), 120);
+}
+
+async function begin() {
+  mountWho();
+  if (!code) return void ($("#missing").hidden = false);
+  try {
+    await getPlayer();
+    await load();
+  } catch (err) {
+    if (err.status === 404) return void ($("#missing").hidden = false);
+    throw err;
+  }
+  if (!me() && S.room.status !== "ended") {
+    await ensurePlayer();
+    await post(`${path}/join`).catch(report);
+    await load();
+  }
+  connect();
+  setInterval(tick, 500);
+  setInterval(ping, 20_000);
+  ping();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
+}
+
+function connect() {
+  const channel = lgtm.realtime.channel(`room/${code}`);
+  channel.on("*", (frame) => {
+    try {
+      onEvent(frame.event, frame.data ?? {});
+    } catch (err) {
+      console.error(err);
+      reload();
+    }
+  });
+}
+
+async function ping() {
+  if (!me() || document.hidden) return;
+  try {
+    const { online } = await post(`${path}/ping`);
+    for (const p of S.players) p.online = online.includes(p.id);
+    renderPlayers();
+  } catch {
+    // Offline for a moment; the next ping tries again.
+  }
+}
+
+// ----------------------------------------------------------------- events
+
+function onEvent(type, data) {
+  switch (type) {
+    case "mark":
+      if (!S.marks.some((m) => m.idx === data.idx))
+        S.marks.push({ idx: data.idx, by: data.by, at: data.at, state: "marked" });
+      say(`${nameOf(data.by)} marked “${eventText(data.idx)}”`);
+      if (data.by === S.me) {
+        toast(`Marked “${eventText(data.idx)}”`, { label: "Undo", ms: S.rules.undoMs - 500, run: () => post(`${path}/unmark`, { idx: data.idx }).catch(report) });
+      }
+      renderLive();
+      renderPlayers();
+      break;
+    case "unmark":
+      S.marks = S.marks.filter((m) => m.idx !== data.idx);
+      say(`${nameOf(data.by)} took back “${eventText(data.idx)}”`);
+      renderLive();
+      renderPlayers();
+      break;
+    case "ready": {
+      const p = playerOf(data.player);
+      if (p) p.ready = data.ready;
+      renderLobby();
+      renderPlayers();
+      break;
+    }
+    case "dispute":
+      say(`${nameOf(data.openedBy)} disputes “${eventText(data.idx)}”. Vote!`);
+      navigator.vibrate?.(80);
+      reload();
+      break;
+    case "resolve": {
+      const what = data.result === "upheld" ? "stands" : "is wiped off";
+      say(`“${eventText(data.idx)}” ${what} (${data.upheld}–${data.overturned}${data.tie ? ", settled by coin flip" : ""})`);
+      banner(data.tie ? h("span", null, h("span", { class: "coin" }, "🪙"), ` Coin flip: it ${data.result === "upheld" ? "stands" : "comes off"}`) : `It ${data.result === "upheld" ? "stands" : "comes off"}`);
+      reload();
+      break;
+    }
+    case "bingo":
+      say(`🎉 ${nameOf(data.player)} has BINGO (${ordinal(data.place)})`);
+      banner(data.player === S.me ? `BINGO! You're ${ordinal(data.place)}` : `${nameOf(data.player)} has BINGO!`);
+      burst("🎉", 14);
+      navigator.vibrate?.([120, 60, 120]);
+      reload();
+      break;
+    case "false_bingo":
+      say(`🙈 ${nameOf(data.player)} called a false bingo`);
+      if (data.player !== S.me) burst("🙈", 4);
+      break;
+    case "chat":
+      addChat({ id: data.id, player: data.player, text: data.text });
+      break;
+    case "react":
+      burst(data.emoji, 1);
+      break;
+    case "poke":
+      if (data.to === S.me) {
+        toast(`👉 ${nameOf(data.from)} poked you`);
+        navigator.vibrate?.([60, 40, 60]);
+        document.body.classList.remove("shake");
+        void document.body.offsetWidth;
+        document.body.classList.add("shake");
+      }
+      break;
+    case "join":
+      say(`${data.name ?? "Someone"} joined`);
+      reload();
+      break;
+    case "start":
+      say("The game has started. Eyes up!");
+      reload();
+      break;
+    case "end":
+      say("Game over");
+      reload();
+      break;
+    default:
+      reload();
+  }
+}
+
+// -------------------------------------------------------------- rendering
+
+function render() {
+  const { room } = S;
+  $("#room").hidden = false;
+  document.title = `${room.title || `Room ${room.code}`} · Spingo`;
+  $("#title").textContent = room.title || `Room ${room.code}`;
+  $("#subtitle").textContent = [
+    room.home && room.away ? `${room.away} at ${room.home}` : room.home || room.away,
+    `${MODES[room.mode].name} (${MODES[room.mode].blurb.toLowerCase()})`,
+    room.list?.name,
+  ].filter(Boolean).join(" · ");
+  $("#code").textContent = room.code;
+  const status = $("#status");
+  status.textContent = { lobby: "Lobby", live: "Live", ended: "Finished" }[room.status];
+  status.className = `chip ${room.status === "live" ? "live" : ""}`;
+  $("#lobby").hidden = room.status !== "lobby";
+  $("#live").hidden = room.status !== "live" || !me();
+  $("#ended").hidden = room.status !== "ended";
+  $("#chat").hidden = !me();
+  $("#reactions").hidden = !me();
+  for (const c of S.chat) addChat(c);
+  renderLobby();
+  renderLive();
+  renderPlayers();
+  renderEnded().catch(report);
+}
+
+function renderLobby() {
+  const { room } = S;
+  if (room.status !== "lobby") return;
+  const form = $("#settings");
+  const summary = $("#summary");
+  form.hidden = !isHost();
+  summary.hidden = isHost();
+  if (isHost()) {
+    if (!lists) {
+      lists = [];
+      api("/lists").then((r) => { lists = r.lists; renderLobby(); }).catch(report);
+    }
+    if (form.mode.options.length === 0)
+      for (const [key, mode] of Object.entries(MODES)) form.mode.append(h("option", { value: key }, `${mode.name}: ${mode.blurb.toLowerCase()}`));
+    if (lists.length && form.listId.options.length !== lists.length)
+      form.listId.replaceChildren(...lists.map((l) => h("option", { value: l.id }, `${l.name} (${l.count})`)));
+    const values = { title: room.title, home: room.home, away: room.away, logo: room.logo, mode: room.mode, afterBingo: room.afterBingo, listId: room.list?.id };
+    for (const [name, value] of Object.entries(values)) {
+      if (document.activeElement !== form[name] && value !== undefined) form[name].value = value;
+    }
+  } else {
+    summary.replaceChildren(
+      h("li", null, "📋 ", room.list ? `${room.list.name}: 24 of ${room.list.count} events` : "No list chosen"),
+      h("li", null, "🏁 ", `${MODES[room.mode].name}: ${MODES[room.mode].blurb.toLowerCase()}`),
+      h("li", null, "🥇 ", room.afterBingo === "end" ? "The first bingo ends the game" : "After the first bingo, play on for places"),
+    );
+  }
+  const mine = me();
+  const waiting = S.players.filter((p) => !p.ready && p.id !== room.host);
+  const ready = $("#ready");
+  ready.hidden = !mine || isHost();
+  ready.textContent = mine?.ready ? "Not ready" : "I'm ready";
+  ready.className = mine?.ready ? "" : "primary";
+  const start = $("#start");
+  start.hidden = !isHost();
+  start.disabled = waiting.length > 0;
+  $("#lobbyHint").textContent = isHost()
+    ? waiting.length
+      ? `Waiting for ${waiting.map((p) => p.name).join(", ")}`
+      : S.players.length === 1 ? "Share the code so friends can join, or start solo." : "Everyone's ready."
+    : mine?.ready ? "Waiting for the host to start." : "Tap ready when you're set.";
+}
+
+function cardCells(card, { mine = false, win = null } = {}) {
+  const marks = new Map(S.marks.map((m) => [m.idx, m]));
+  return card.map((idx, position) => {
+    if (idx === FREE) return h("div", { class: `cell free ${win?.includes(position) ? "win" : ""}` }, S.room.logo || "★");
+    const event = S.events[idx];
+    const mark = marks.get(idx);
+    const state = mark ? `marked ${mark.state}` : "";
+    return h(
+      "button",
+      {
+        class: `cell ${state} ${win?.includes(position) ? "win" : ""}`,
+        disabled: !mine,
+        "aria-pressed": mark ? "true" : "false",
+        onclick: mine ? () => tapCell(idx) : null,
+      },
+      h("span", { class: "cat", title: CATEGORY[event.category]?.label }, CATEGORY[event.category]?.icon ?? ""),
+      event.text,
+      mark && avatar(playerOf(mark.by), "by"),
+    );
+  });
+}
+
+function renderLive() {
+  if (S.room.status !== "live" || !me()) return;
+  const mine = me();
+  $("#card").replaceChildren(...cardCells(mine.card, { mine: true }));
+  const p = progress(mine.card, standing(), S.room.mode);
+  $("#togo").textContent = mine.place ? `You finished ${ordinal(mine.place)} 🎉` : p.toGo === 0 ? "You have a bingo: call it!" : `${p.toGo} to go`;
+  $("#modeHint").textContent = `${MODES[S.room.mode].name}: ${MODES[S.room.mode].blurb.toLowerCase()}`;
+  $("#end").hidden = !isHost();
+  renderDisputes();
+  tick();
+}
+
+function renderDisputes() {
+  $("#disputes").replaceChildren(
+    ...S.disputes.map((d) => {
+      const vote = (value) => async () => {
+        try {
+          await post(`${path}/vote`, { dispute: d.id, vote: value });
+          d.mine = value;
+          renderDisputes();
+        } catch (err) {
+          report(err);
+        }
+      };
+      return h(
+        "div",
+        { class: "dispute" },
+        h("div", null, h("b", null, nameOf(d.openedBy)), " says ", h("b", null, `“${eventText(d.idx)}”`), ` didn't happen. ${nameOf(d.markedBy)} marked it.`),
+        h(
+          "div",
+          { class: "row" },
+          h("button", { class: d.mine === "upheld" ? "primary" : "", onclick: vote("upheld") }, "It happened"),
+          h("button", { class: d.mine === "overturned" ? "primary" : "", onclick: vote("overturned") }, "Didn't happen"),
+          h("span", { class: "small muted", dataset: { closes: d.closesAt } }),
+          h("span", { class: "small muted" }, `${d.votes} of ${S.players.length} voted · a tie is a coin flip`),
+        ),
+      );
+    }),
+  );
+}
+
+function renderPlayers() {
+  const { room } = S;
+  const marked = standing();
+  const rows = S.players
+    .map((p) => ({ p, prog: p.card ? progress(p.card, marked, room.mode) : null }))
+    .sort((a, b) => (a.p.place ?? 99) - (b.p.place ?? 99) || (a.prog?.toGo ?? 0) - (b.prog?.toGo ?? 0));
+  $("#players").replaceChildren(
+    ...rows.map(({ p, prog }) => {
+      const set = new Set(marked);
+      return h(
+        "div",
+        { class: `player ${p.id === S.me ? "me" : ""}` },
+        avatar(p, p.online ? "" : "off"),
+        h("span", { class: "name grow" }, p.name, p.id === room.host ? " 👑" : "", p.kind === "guest" ? "" : ""),
+        room.status === "lobby" && (p.id === room.host ? h("span", { class: "chip" }, "Host") : h("span", { class: `chip ${p.ready ? "good" : ""}` }, p.ready ? "Ready" : "Not ready")),
+        p.card && h("button", { class: "quiet", title: `See ${p.name}'s card`, onclick: () => showCard(p) }, h("span", { class: "mini" }, p.card.map((idx) => h("i", { class: idx === FREE ? "free" : set.has(idx) ? "on" : "" })))),
+        room.status !== "lobby" && (p.place ? h("span", { class: "chip good" }, ordinal(p.place)) : prog && h("span", { class: "chip" }, `${prog.toGo} to go`)),
+        room.status !== "ended" && me() && p.id !== S.me && h("button", { class: "quiet", title: `Poke ${p.name}`, onclick: () => post(`${path}/poke`, { to: p.id }).then(() => toast(`You poked ${p.name}`)).catch(report) }, "👉"),
+      );
+    }),
+  );
+}
+
+function showCard(p) {
+  if (S.room.status === "ended") {
+    resultsFor = p.id;
+    renderEnded().catch(report);
+    $("#finalCard").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const dialog = h(
+    "dialog",
+    { class: "wide", onclose: () => dialog.remove(), onclick: (event) => { if (event.target === dialog) dialog.close(); } },
+    h("div", { class: "stack" }, h("div", { class: "row spread" }, h("h3", null, `${p.name}'s card`), h("button", { class: "tiny", onclick: () => dialog.close() }, "Close")), h("div", { class: "card" }, cardCells(p.card))),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// ---------------------------------------------------------------- actions
+
+function tapCell(idx) {
+  const mark = S.marks.find((m) => m.idx === idx);
+  if (!mark) return void post(`${path}/mark`, { idx }).catch((err) => (err.code === "already_marked" ? reload() : report(err)));
+  const age = serverNow() - mark.at;
+  const canUndo = mark.by === S.me && mark.state === "marked" && age < S.rules.undoMs;
+  const canDispute = mark.by !== S.me && mark.state === "marked" && age < S.rules.disputeWindowMs;
+  const act = (action) => () => { dialog.close(); post(`${path}/${action}`, { idx }).catch(report); };
+  const dialog = h(
+    "dialog",
+    { onclose: () => dialog.remove(), onclick: (event) => { if (event.target === dialog) dialog.close(); } },
+    h(
+      "div",
+      { class: "stack" },
+      h("h3", null, eventText(idx)),
+      h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? "Locked in." : canDispute ? "" : mark.by === S.me ? "" : "Too late to dispute."),
+      h(
+        "div",
+        { class: "row" },
+        canUndo && h("button", { class: "primary", onclick: act("unmark") }, "Undo my mark"),
+        canDispute && h("button", { class: "primary", onclick: act("dispute") }, "Dispute: it didn't happen"),
+        h("button", { onclick: () => dialog.close() }, "Close"),
+      ),
+    ),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+async function callBingo() {
+  clearTimeout(retryBingo);
+  try {
+    const result = await post(`${path}/bingo`);
+    if (result.status === "false") {
+      me().cooldownUntil = result.cooldownUntil;
+      toast("That's not a bingo. The button is locked for a bit.");
+      document.body.classList.remove("shake");
+      void document.body.offsetWidth;
+      document.body.classList.add("shake");
+    } else if (result.status === "wait") {
+      const wait = Math.max(0, result.until - serverNow()) + 250;
+      toast(`Your newest square can still be disputed. Calling bingo in ${seconds(wait)}s…`);
+      retryBingo = setTimeout(callBingo, wait);
+    }
+    tick();
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Runs twice a second: countdowns, and closing votes whose time is up. */
+function tick() {
+  if (!S || S.room.status !== "live") return;
+  const mine = me();
+  const button = $("#bingo");
+  if (mine) {
+    const locked = mine.cooldownUntil - serverNow();
+    button.disabled = Boolean(mine.place) || locked > 0;
+    button.textContent = mine.place ? "BINGO ✓" : locked > 0 ? `Locked ${seconds(locked)}s` : "BINGO";
+  }
+  for (const node of document.querySelectorAll("[data-closes]")) {
+    node.textContent = `${seconds(Number(node.dataset.closes) - serverNow())}s left`;
+  }
+  for (const d of S.disputes) {
+    if (serverNow() < d.closesAt || resolving.has(d.id)) continue;
+    resolving.add(d.id);
+    setTimeout(() => post(`${path}/resolve`, { dispute: d.id }).catch(() => resolving.delete(d.id)), Math.random() * 600);
+  }
+}
+
+// ------------------------------------------------------------ chat and fx
+
+function addChat({ id, player, text }) {
+  if (chatSeen.has(id)) return;
+  chatSeen.add(id);
+  const p = playerOf(player);
+  line(h("div", { class: "msg" }, h("b", null, p?.name ?? "Someone"), text));
+}
+
+function say(text) {
+  line(h("div", { class: "sys" }, text));
+}
+
+function line(node) {
+  const log = $("#chatlog");
+  const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.append(node);
+  if (pinned) log.scrollTop = log.scrollHeight;
+}
+
+function burst(emoji, count) {
+  for (let i = 0; i < count; i++) {
+    const node = h("span", { class: "float", "aria-hidden": "true" }, emoji);
+    node.style.left = `${8 + Math.random() * 84}vw`;
+    node.style.animationDelay = `${Math.random() * 0.4}s`;
+    document.body.append(node);
+    setTimeout(() => node.remove(), 3000);
+  }
+}
+
+function banner(content) {
+  const node = h("div", { class: "banner" }, h("div", null, content));
+  document.body.append(node);
+  setTimeout(() => node.remove(), 2700);
+}
+
+// ---------------------------------------------------------------- results
+
+let timeline = null;
+
+async function renderEnded() {
+  const { room } = S;
+  if (room.status !== "ended") return;
+  if (!timeline) timeline = (await api(`${path}/timeline`)).timeline;
+  const start = room.started ?? room.created;
+  const duration = Math.max((room.ended ?? serverNow()) - start, 1000);
+  const stat = new Map(S.players.map((p) => [p.id, { marks: 0, opened: 0, won: 0, wiped: 0, falseCalls: 0, chats: 0 }]));
+  const bump = (playerId, key, by = 1) => { const s = stat.get(playerId); if (s) s[key] += by; };
+
+  // Replay the game to get each player's progress at every change.
+  const live = new Set();
+  const need = MODES[room.mode].patterns[0].length;
+  const series = S.players.filter((p) => p.card).map((p) => ({ id: p.id, name: p.name, place: p.place, points: [{ t: 0, v: progress(p.card, live, room.mode).have }], card: p.card }));
+  const record = (at) => {
+    for (const s of series) {
+      const v = progress(s.card, live, room.mode).have;
+      if (v !== s.points.at(-1).v) s.points.push({ t: Math.max(0, at - start), v });
+    }
+  };
+  for (const e of timeline) {
+    if (e.type === "mark") { live.add(e.idx); bump(e.by, "marks"); }
+    else if (e.type === "unmark") { live.delete(e.idx); bump(e.by, "marks", -1); }
+    else if (e.type === "dispute") { live.delete(e.idx); bump(e.openedBy, "opened"); }
+    else if (e.type === "resolve") {
+      if (e.result === "upheld") live.add(e.idx);
+      else { bump(e.openedBy, "won"); bump(e.markedBy, "wiped"); bump(e.markedBy, "marks", -1); }
+    } else if (e.type === "false_bingo") bump(e.player, "falseCalls");
+    else if (e.type === "chat") bump(e.player, "chats");
+    else continue;
+    record(e.at);
+  }
+
+  const marked = standing();
+  const order = [...S.players].filter((p) => p.card).sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || progress(a.card, marked, room.mode).toGo - progress(b.card, marked, room.mode).toGo);
+  const minutes = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+  $("#results").replaceChildren(
+    h("thead", null, h("tr", null, h("th", null, "Player"), h("th", null, "Result"), h("th", { class: "num" }, "Spotted"), h("th", { class: "num" }, "Disputes won"), h("th", { class: "num" }, "Marks wiped"), h("th", { class: "num" }, "False calls"))),
+    h(
+      "tbody",
+      null,
+      order.map((p) => {
+        const s = stat.get(p.id);
+        const prog = progress(p.card, marked, room.mode);
+        return h(
+          "tr",
+          null,
+          h("td", null, h("button", { class: "quiet", onclick: () => showCard(p) }, avatar(p), " ", p.name)),
+          h("td", null, p.place ? h("span", null, h("span", { class: "place" }, `${p.place === 1 ? "🏆 " : ""}${ordinal(p.place)}`), h("span", { class: "muted small" }, ` at ${minutes(p.bingoAt - start)}`)) : h("span", { class: "muted" }, `${prog.toGo} to go`)),
+          h("td", { class: "num" }, s.marks),
+          h("td", { class: "num" }, `${s.won}/${s.opened}`),
+          h("td", { class: "num" }, s.wiped),
+          h("td", { class: "num" }, s.falseCalls),
+        );
+      }),
+    ),
+  );
+
+  const ranked = order.map((p) => series.find((s) => s.id === p.id));
+  $("#graphNote").textContent = `Squares filled on each player's best ${MODES[room.mode].name.toLowerCase()} (${need} needed)${ranked.length > MAX_SERIES ? `. Showing the top ${MAX_SERIES}.` : "."}`;
+  drawGraph($("#graph"), ranked, { duration, max: need });
+
+  const shown = playerOf(resultsFor) ?? me() ?? order[0];
+  if (shown?.card) {
+    $("#cardTitle").textContent = shown.id === S.me ? "Your card" : `${shown.name}'s card`;
+    $("#finalCard").replaceChildren(...cardCells(shown.card, { win: shown.place ? findBingo(shown.card, marked, room.mode) : null }));
+  }
+}
+
+// ------------------------------------------------------------------ wiring
+
+$("#share").addEventListener("click", async () => {
+  const url = `${location.origin}/room?c=${code}`;
+  try {
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: "Spingo", text: `Join my Spingo room ${code}`, url });
+    else { await navigator.clipboard.writeText(url); toast("Invite link copied"); }
+  } catch {
+    toast(url);
+  }
+});
+
+let settingsTimer = 0;
+$("#settings").addEventListener("input", (event) => {
+  const form = event.currentTarget;
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(() => {
+    post(`${path}/settings`, { title: form.title.value, home: form.home.value, away: form.away.value, logo: form.logo.value, listId: form.listId.value, mode: form.mode.value, afterBingo: form.afterBingo.value }).catch(report);
+  }, 400);
+});
+$("#settings").addEventListener("submit", (event) => event.preventDefault());
+$("#ready").addEventListener("click", () => post(`${path}/ready`, { ready: !me().ready }).catch(report));
+$("#start").addEventListener("click", () => post(`${path}/start`).catch(report));
+$("#bingo").addEventListener("click", callBingo);
+$("#end").addEventListener("click", () => { if (confirm("End the game for everyone?")) post(`${path}/end`).catch(report); });
+$("#reactions").append(...REACTIONS.map((emoji) => h("button", { type: "button", title: `React ${emoji}`, onclick: () => post(`${path}/react`, { emoji }).catch(() => {}) }, emoji)));
+$("#chat").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = event.target.text;
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  try {
+    await post(`${path}/chat`, { text });
+  } catch (err) {
+    input.value = text;
+    report(err);
+  }
+});
+
+begin().catch(report);

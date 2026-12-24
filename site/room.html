@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spingo room</title>
+    <meta name="description" content="Sports bingo you play with friends while the match is on." />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="logo" href="/">Spingo</a>
+        <nav>
+          <a href="/lists">Lists</a>
+          <a href="/groups">Groups &amp; scores</a>
+        </nav>
+        <div class="who"></div>
+      </header>
+      <main class="stack" id="room" hidden>
+        <section class="row spread">
+          <div class="stack" style="gap: 0.2rem">
+            <h1 id="title"></h1>
+            <p class="muted small" id="subtitle"></p>
+          </div>
+          <div class="row">
+            <span class="chip" id="status"></span>
+            <button id="share" title="Copy the invite link"><span class="code" id="code"></span> <span class="small">Copy link</span></button>
+          </div>
+        </section>
+
+        <div class="game">
+          <div class="stack">
+            <!-- Lobby -->
+            <section id="lobby" class="panel stack" hidden>
+              <h2>Lobby</h2>
+              <form id="settings" class="stack" hidden>
+                <label>Match <input name="title" maxlength="60" placeholder="Canucks at Oilers" /></label>
+                <div class="fields">
+                  <label>Home <input name="home" maxlength="30" /></label>
+                  <label>Away <input name="away" maxlength="30" /></label>
+                  <label>Free square <span class="hint">an emoji or a few letters</span><input name="logo" maxlength="8" placeholder="★" /></label>
+                </div>
+                <div class="fields">
+                  <label>Event list <select name="listId"></select></label>
+                  <label>How to win <select name="mode"></select></label>
+                  <label>After the first bingo
+                    <select name="afterBingo">
+                      <option value="continue">Keep playing for places</option>
+                      <option value="end">Game over</option>
+                    </select>
+                  </label>
+                </div>
+              </form>
+              <ul class="list" id="summary" hidden></ul>
+              <div class="row">
+                <button id="ready" class="primary" hidden></button>
+                <button id="start" class="primary" hidden>Start game</button>
+                <span class="muted small" id="lobbyHint"></span>
+              </div>
+            </section>
+
+            <!-- Live -->
+            <section id="live" class="stack" hidden>
+              <div class="bingo-bar">
+                <div>
+                  <div class="place" id="togo"></div>
+                  <div class="small muted" id="modeHint"></div>
+                </div>
+                <button id="bingo" class="gold">BINGO</button>
+              </div>
+              <div id="disputes" class="stack"></div>
+              <div class="card" id="card"></div>
+              <p class="small muted">Tap a square when it happens: it's marked for everyone. Tap a marked square to undo or dispute it.</p>
+              <div><button id="end" class="tiny" hidden>End game</button></div>
+            </section>
+
+            <!-- Results -->
+            <section id="ended" class="stack" hidden>
+              <div class="panel stack">
+                <h2>Final result</h2>
+                <div class="scroll-x"><table class="results" id="results"></table></div>
+              </div>
+              <div class="panel stack">
+                <h2>Race to bingo</h2>
+                <p class="small muted" id="graphNote"></p>
+                <div id="graph"></div>
+              </div>
+              <div class="panel stack">
+                <h2 id="cardTitle">Your card</h2>
+                <div class="card" id="finalCard"></div>
+              </div>
+              <div><a class="btn" href="/">Start another room</a></div>
+            </section>
+          </div>
+
+          <aside class="stack">
+            <section class="panel stack">
+              <h2>Players</h2>
+              <div class="players" id="players"></div>
+            </section>
+            <section class="panel stack">
+              <div class="reactions" id="reactions"></div>
+              <div class="chat">
+                <div class="chatlog" id="chatlog" aria-live="polite"></div>
+                <form id="chat">
+                  <input name="text" maxlength="280" placeholder="Say something" autocomplete="off" aria-label="Chat message" />
+                  <button>Send</button>
+                </form>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </main>
+      <main id="missing" class="panel stack narrow" hidden>
+        <h1>No room with that code</h1>
+        <p class="muted">Check the four characters and try again.</p>
+        <div><a class="btn" href="/">Back home</a></div>
+      </main>
+    </div>
+    <script type="module" src="/js/room.js"></script>
+  </body>
+</html>

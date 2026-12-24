@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spingo: sports bingo with friends</title>
+    <meta name="description" content="Sports bingo you play with friends while the match is on." />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="wrap narrow">
+      <header class="top">
+        <a class="logo" href="/">Spingo</a>
+        <nav>
+          <a href="/lists">Lists</a>
+          <a href="/groups">Groups &amp; scores</a>
+        </nav>
+        <div class="who"></div>
+      </header>
+      <main class="stack">
+        <section class="panel stack">
+          <h1>Bingo for the match you're watching.</h1>
+          <p class="muted">Everyone gets the same events on a shuffled card. Spot one, mark it for the whole room, and call bingo first.</p>
+          <form id="join" class="row">
+            <input class="codeinput" name="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" aria-label="Room code" required />
+            <button class="primary">Join room</button>
+          </form>
+        </section>
+
+        <section class="panel stack">
+          <h2>Start a room</h2>
+          <form id="create" class="stack">
+            <label>Match <span class="hint">what you're all watching</span>
+              <input name="title" maxlength="60" placeholder="Canucks at Oilers" />
+            </label>
+            <div class="fields">
+              <label>Event list <select name="listId"></select></label>
+              <label>How to win <select name="mode"></select></label>
+              <label>After the first bingo
+                <select name="afterBingo">
+                  <option value="continue">Keep playing for places</option>
+                  <option value="end">Game over</option>
+                </select>
+              </label>
+              <label id="groupField" hidden>Group <span class="hint">counts toward its scores</span>
+                <select name="groupId"><option value="">No group</option></select>
+              </label>
+            </div>
+            <div><button class="primary">Create room</button></div>
+          </form>
+        </section>
+
+        <section class="panel stack" id="recent" hidden>
+          <h2>Your rooms</h2>
+          <ul class="list" id="rooms"></ul>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/js/home.js"></script>
+  </body>
+</html>

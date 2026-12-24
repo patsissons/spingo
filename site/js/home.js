@@ -1,0 +1,69 @@
+import { $, ago, api, ensurePlayer, getPlayer, h, mountWho, ordinal, post, report, toast } from "./app.js";
+import { MODES, normaliseCode } from "./rules.js";
+
+mountWho();
+
+$("#join").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const code = normaliseCode(event.target.code.value);
+  if (!code) return void toast("Room codes are 4 letters or numbers");
+  location.href = `/room?c=${code}`;
+});
+
+const create = $("#create");
+for (const [key, mode] of Object.entries(MODES)) {
+  create.mode.append(h("option", { value: key }, `${mode.name}: ${mode.blurb.toLowerCase()}`));
+}
+
+async function fillChoices() {
+  const { lists } = await api("/lists");
+  create.listId.replaceChildren(
+    ...lists.map((l) => h("option", { value: l.id }, `${l.name} (${l.count})${l.visibility === "builtin" ? "" : l.mine ? " · yours" : l.groupName ? ` · ${l.groupName}` : ""}`)),
+  );
+  if (!(await getPlayer())) return;
+  const { groups } = await api("/groups");
+  $("#groupField").hidden = groups.length === 0;
+  create.groupId.replaceChildren(
+    h("option", { value: "" }, "No group"),
+    ...groups.map((g) => h("option", { value: g.id }, g.name)),
+  );
+}
+
+create.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await ensurePlayer();
+    const { code } = await post("/rooms", {
+      title: create.title.value,
+      listId: create.listId.value,
+      mode: create.mode.value,
+      afterBingo: create.afterBingo.value,
+      groupId: create.groupId.value,
+    });
+    location.href = `/room?c=${code}`;
+  } catch (err) {
+    report(err);
+  }
+});
+
+async function fillRooms() {
+  if (!(await getPlayer())) return;
+  const { rooms } = await api("/rooms");
+  $("#recent").hidden = rooms.length === 0;
+  $("#rooms").replaceChildren(
+    ...rooms.slice(0, 12).map((r) =>
+      h(
+        "li",
+        null,
+        h("a", { class: "grow", href: `/room?c=${r.code}` }, r.title || `Room ${r.code}`),
+        r.place && h("span", { class: "chip good" }, ordinal(r.place)),
+        h("span", { class: `chip ${r.status === "live" ? "live" : ""}` }, r.status === "lobby" ? "Lobby" : r.status === "live" ? "Live" : "Finished"),
+        h("span", { class: "small muted" }, ago(r.created)),
+      ),
+    ),
+  );
+}
+
+fillChoices().catch(report);
+fillRooms().catch(report);
+document.addEventListener("player", () => { fillChoices().catch(report); fillRooms().catch(report); });

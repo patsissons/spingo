@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Groups and scores · Spingo</title>
+    <meta name="description" content="Sports bingo you play with friends while the match is on." />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="wrap narrow">
+      <header class="top">
+        <a class="logo" href="/">Spingo</a>
+        <nav>
+          <a href="/lists">Lists</a>
+          <a href="/groups" aria-current="page">Groups &amp; scores</a>
+        </nav>
+        <div class="who"></div>
+      </header>
+      <main class="stack">
+        <section class="panel stack">
+          <h2>Your groups</h2>
+          <p class="muted small">A group is a named crew: it gets its own scoreboard and can share event lists.</p>
+          <ul class="list" id="groups"></ul>
+          <div class="fields">
+            <form id="make" class="row"><input name="name" maxlength="40" placeholder="Group name" required class="grow" style="width:auto" /><button class="primary">Create</button></form>
+            <form id="joinGroup" class="row"><input name="invite" maxlength="12" placeholder="Invite code" required class="grow" style="width:auto" autocapitalize="characters" autocomplete="off" /><button>Join</button></form>
+          </div>
+        </section>
+
+        <section class="panel stack">
+          <div class="row spread">
+            <h2>Scoreboard</h2>
+            <select id="scope" style="width:auto" aria-label="Scoreboard for"><option value="">Everyone</option></select>
+          </div>
+          <div class="scroll-x"><table class="results" id="board"></table></div>
+          <p class="muted small" id="boardEmpty" hidden>No finished games yet.</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/js/groups.js"></script>
+  </body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Event lists · Spingo</title>
+    <meta name="description" content="Sports bingo you play with friends while the match is on." />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="wrap narrow">
+      <header class="top">
+        <a class="logo" href="/">Spingo</a>
+        <nav>
+          <a href="/lists" aria-current="page">Lists</a>
+          <a href="/groups">Groups &amp; scores</a>
+        </nav>
+        <div class="who"></div>
+      </header>
+      <main class="stack">
+        <section class="panel stack" id="browse">
+          <div class="row spread"><h2>Event lists</h2><button class="primary tiny" id="new">New list</button></div>
+          <p class="muted small">A game draws 24 events from its list, so longer lists mean every game is different.</p>
+          <ul class="list" id="lists"></ul>
+        </section>
+
+        <section class="panel stack" id="editor" hidden>
+          <div class="row spread"><h2 id="editorTitle">New list</h2><button class="quiet" id="back">Back to lists</button></div>
+          <form id="form" class="stack">
+            <div class="fields">
+              <label>Name <input name="name" maxlength="60" required /></label>
+              <label>Sport <input name="sport" maxlength="30" placeholder="Hockey" /></label>
+              <label>Who can use it
+                <select name="visibility">
+                  <option value="private">Only me</option>
+                  <option value="public">Everyone</option>
+                  <option value="group">One of my groups</option>
+                </select>
+              </label>
+              <label id="groupPick" hidden>Group <select name="groupId"></select></label>
+            </div>
+            <div class="row spread">
+              <b id="count"></b>
+              <span class="row"><button type="button" class="tiny" id="add">Add event</button><button type="button" class="tiny" id="paste">Paste many</button></span>
+            </div>
+            <div class="events" id="events"></div>
+            <div class="row" id="actions">
+              <button class="primary" id="save">Save list</button>
+              <button type="button" id="remove" hidden>Delete list</button>
+              <button type="button" id="copy" hidden>Make my own copy</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/js/lists.js"></script>
+  </body>
+</html>

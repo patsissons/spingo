@@ -1,0 +1,154 @@
+// Loading rooms, telling everyone in a room what happened, and the full
+// picture of a room that a page draws from.
+
+import { normaliseCode } from "../../site/js/rules.js";
+import { now, sql } from "./core.js";
+
+/** A player counts as online for this long after their last ping. */
+export const ONLINE_MS = 45_000;
+export const UNDO_MS = 10_000;
+export const DISPUTE_WINDOW_MS = 120_000;
+export const VOTE_MS = 30_000;
+/** A fresh mark cannot win a bingo until others have had time to dispute. */
+export const SETTLE_MS = 20_000;
+export const FALSE_CALL_MS = 30_000;
+export const MAX_PLAYERS = 40;
+
+export async function loadRoom(ctx, rawCode = ctx.params.code) {
+  const code = normaliseCode(rawCode);
+  const room = code
+    ? await sql(ctx, "SELECT * FROM rooms WHERE code = ?", code).first()
+    : null;
+  if (!room) ctx.error(404, "not_found", "No room with that code");
+  return room;
+}
+
+export async function loadSeat(ctx, room, player) {
+  const seat = await sql(
+    ctx,
+    "SELECT * FROM room_players WHERE room = ? AND player = ?",
+    room.code,
+    player.id,
+  ).first();
+  if (!seat) ctx.error(403, "not_in_room", "Join the room first");
+  return seat;
+}
+
+/**
+ * Records an event (unless `log` is false) and sends it to everyone
+ * subscribed to the room. A failed send never fails the action: clients
+ * resync from the snapshot.
+ */
+export async function emit(ctx, code, type, data = {}, options = {}) {
+  const at = options.at ?? now();
+  const payload = { ...data, at };
+  if (options.log !== false) {
+    await sql(
+      ctx,
+      "INSERT INTO timeline (room, at, type, player, data) VALUES (?, ?, ?, ?, ?)",
+      code,
+      at,
+      type,
+      options.player ?? null,
+      JSON.stringify(data),
+    ).run();
+  }
+  try {
+    await ctx.realtime.publish(`room/${code}`, type, payload);
+  } catch (err) {
+    console.error("spingo: publish failed", type, err);
+  }
+  return payload;
+}
+
+/** Everything a page needs to draw a room for `me` (who may be null). */
+export async function snapshot(ctx, room, me) {
+  const code = room.code;
+  const [players, events, marks, disputes, chat, list] = await Promise.all([
+    sql(
+      ctx,
+      `SELECT rp.player AS id, p.name, p.picture, p.kind, rp.ready, rp.card,
+              rp.place, rp.bingo_at, rp.cooldown_until, rp.seen, rp.joined
+       FROM room_players rp JOIN players p ON p.id = rp.player
+       WHERE rp.room = ? ORDER BY rp.joined`,
+      code,
+    ).all(),
+    sql(ctx, "SELECT idx, text, category FROM room_events WHERE room = ? ORDER BY idx", code).all(),
+    sql(ctx, "SELECT idx, by, at, state FROM marks WHERE room = ?", code).all(),
+    sql(
+      ctx,
+      `SELECT d.id, d.idx, d.marked_by, d.opened_by, d.opened_at, d.closes_at,
+              (SELECT COUNT(*) FROM votes v WHERE v.dispute = d.id) AS votes,
+              (SELECT vote FROM votes v WHERE v.dispute = d.id AND v.player = ?) AS mine
+       FROM disputes d WHERE d.room = ? AND d.result IS NULL ORDER BY d.opened_at`,
+      me?.id ?? "",
+      code,
+    ).all(),
+    sql(
+      ctx,
+      "SELECT id, at, player, data FROM timeline WHERE room = ? AND type = 'chat' ORDER BY id DESC LIMIT 200",
+      code,
+    ).all(),
+    room.list_id
+      ? sql(
+          ctx,
+          "SELECT l.id, l.name, l.sport, (SELECT COUNT(*) FROM list_events e WHERE e.list_id = l.id) AS count FROM lists l WHERE l.id = ?",
+          room.list_id,
+        ).first()
+      : null,
+  ]);
+  const time = now();
+  return {
+    now: time,
+    me: me?.id ?? null,
+    room: {
+      code,
+      host: room.host,
+      status: room.status,
+      title: room.title,
+      home: room.home,
+      away: room.away,
+      logo: room.logo,
+      mode: room.mode,
+      afterBingo: room.after_bingo,
+      groupId: room.group_id,
+      list,
+      created: room.created,
+      started: room.started,
+      ended: room.ended,
+    },
+    players: players.results.map((p) => ({
+      id: p.id,
+      name: p.name,
+      picture: p.picture,
+      kind: p.kind,
+      ready: Boolean(p.ready),
+      card: p.card ? JSON.parse(p.card) : null,
+      place: p.place,
+      bingoAt: p.bingo_at,
+      cooldownUntil: p.id === me?.id ? p.cooldown_until : 0,
+      online: time - p.seen < ONLINE_MS,
+    })),
+    events: events.results,
+    marks: marks.results,
+    disputes: disputes.results.map((d) => ({
+      id: d.id,
+      idx: d.idx,
+      markedBy: d.marked_by,
+      openedBy: d.opened_by,
+      openedAt: d.opened_at,
+      closesAt: d.closes_at,
+      votes: d.votes,
+      mine: d.mine,
+    })),
+    chat: chat.results
+      .reverse()
+      .map((c) => ({ id: c.id, at: c.at, player: c.player, text: JSON.parse(c.data).text })),
+    rules: {
+      undoMs: UNDO_MS,
+      disputeWindowMs: DISPUTE_WINDOW_MS,
+      voteMs: VOTE_MS,
+      settleMs: SETTLE_MS,
+    },
+  };
+}

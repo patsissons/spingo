@@ -1,0 +1,35 @@
+# Spingo
+
+Sports bingo you play with friends while the match is on. An
+[LGTM site](https://apps.lgtm.page) at <https://spingo.lgtm.page>.
+
+Everyone in a room gets the same 24 events, drawn from an event list, on
+their own shuffled 5x5 card with a free centre. When something happens,
+anyone marks it and it is marked for the whole room. Anyone else can dispute
+a mark: the room votes, and a tie is a coin flip. The first to complete the
+room's pattern and press BINGO wins.
+
+## Layout
+
+```
+lgtm.json       site name, the SESSION_SECRET secret, the room/* channel
+migrations/     D1 schema and the starter event lists
+api/            the server: every game move is a POST that checks, writes, then publishes
+site/           plain HTML, CSS and JS modules; no build step
+site/js/rules.js  pure game rules, shared by the pages and the API
+test/           unit tests for the rules
+```
+
+Browsers can only listen on a room's channel. Moves go through
+`api/rooms/[code]/[action].js`, which is the only thing that publishes.
+Guests are a signed cookie (`api/_lib/player.js`); signed-in players use
+the LGTM account.
+
+## Running it
+
+```sh
+echo "SESSION_SECRET=$(openssl rand -hex 32)" > .env   # once
+lgtm dev        # http://localhost:8787
+npm test        # rules tests
+lgtm deploy     # https://spingo.lgtm.page
+```

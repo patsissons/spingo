@@ -1,0 +1,10 @@
+{
+  "name": "spingo",
+  "access": "public",
+  "secrets": ["SESSION_SECRET"],
+  "realtime": {
+    "channels": {
+      "room/*": { "subscribe": "public", "publish": "none" }
+    }
+  }
+}
