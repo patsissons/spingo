@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- The source for site/og.png and site/apple-touch-icon.png. Render with: node scripts/og.mjs -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body { width: 1200px; height: 630px; overflow: hidden; background: #f6f1e7; color: #1b1d23; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; display: flex; align-items: center; }
+      .text { padding-left: 80px; width: 640px; }
+      .logo { font-size: 120px; font-weight: 900; letter-spacing: -0.04em; display: flex; align-items: center; gap: 24px; line-height: 1; }
+      .logo i { width: 104px; height: 104px; border-radius: 50%; background: #e5383b; box-shadow: inset -12px -12px 0 rgb(0 0 0 / 18%); }
+      .tag { font-size: 42px; font-weight: 800; line-height: 1.15; margin-top: 36px; }
+      .sub { font-size: 28px; color: #6c6a66; margin-top: 20px; font-weight: 600; }
+      .card { position: absolute; right: -40px; top: 50px; width: 560px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 10px; background: #1b1d23; border-radius: 28px; transform: rotate(7deg); box-shadow: 0 24px 0 rgb(0 0 0 / 12%); }
+      .card b { aspect-ratio: 1; background: #fffdf8; border-radius: 14px; position: relative; display: grid; place-items: center; font-size: 40px; }
+      .card b.free { background: #ffc93c; font-size: 52px; }
+      .card b.on::after { content: ""; position: absolute; inset: 10%; border-radius: 50%; background: #e5383b; opacity: 0.55; }
+      body.icon { width: 180px; height: 180px; background: #1b1d23; display: grid; place-items: center; }
+      body.icon > * { display: none; }
+      body.icon::after { content: ""; width: 104px; height: 104px; border-radius: 50%; background: #e5383b; box-shadow: inset -12px -12px 0 rgb(0 0 0 / 22%), 0 0 0 16px #ffc93c; }
+    </style>
+  </head>
+  <body>
+    <div class="text">
+      <div class="logo"><i></i>Spingo</div>
+      <div class="tag">Bingo for the match you're watching.</div>
+      <div class="sub">Spot it. Mark it for the room. Call it first.</div>
+    </div>
+    <div class="card" id="card"></div>
+    <script>
+      if (location.hash === "#icon") document.body.className = "icon";
+      const on = new Set([1, 6, 8, 11, 13, 16, 19, 21, 23]);
+      const icons = { 0: "🏟️", 3: "🎙️", 7: "📺", 14: "👀", 17: "🎙️", 20: "📺", 24: "🏟️" };
+      for (let i = 0; i < 25; i++) {
+        const cell = document.createElement("b");
+        if (i === 12) { cell.className = "free"; cell.textContent = "★"; }
+        else { if (on.has(i)) cell.className = "on"; cell.textContent = icons[i] ?? ""; }
+        document.getElementById("card").append(cell);
+      }
+    </script>
+  </body>
+</html>

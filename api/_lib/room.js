@@ -14,6 +14,10 @@ export const SETTLE_MS = 20_000;
 export const FALSE_CALL_MS = 30_000;
 export const MAX_PLAYERS = 40;
 
+/** Where a room's picture is served, or null. The version busts caches. */
+export const imagePath = (room) =>
+  room.image_at ? `/api/rooms/${room.code}/image?v=${room.image_at}` : null;
+
 export async function loadRoom(ctx, rawCode = ctx.params.code) {
   const code = normaliseCode(rawCode);
   const room = code
@@ -109,6 +113,7 @@ export async function snapshot(ctx, room, me) {
       home: room.home,
       away: room.away,
       logo: room.logo,
+      image: imagePath(room),
       mode: room.mode,
       afterBingo: room.after_bingo,
       groupId: room.group_id,

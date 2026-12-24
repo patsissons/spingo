@@ -217,6 +217,11 @@ function renderLobby() {
     for (const [name, value] of Object.entries(values)) {
       if (document.activeElement !== form[name] && value !== undefined) form[name].value = value;
     }
+    const preview = $("#imagePreview");
+    preview.hidden = !room.image;
+    if (room.image && preview.getAttribute("src") !== room.image) preview.src = room.image;
+    $("#clearImage").hidden = !room.image;
+    $("#pickImage").textContent = room.image ? "Change picture" : "Choose a picture";
   } else {
     summary.replaceChildren(
       h("li", null, "📋 ", room.list ? `${room.list.name}: 24 of ${room.list.count} events` : "No list chosen"),
@@ -243,7 +248,12 @@ function renderLobby() {
 function cardCells(card, { mine = false, win = null } = {}) {
   const marks = new Map(S.marks.map((m) => [m.idx, m]));
   return card.map((idx, position) => {
-    if (idx === FREE) return h("div", { class: `cell free ${win?.includes(position) ? "win" : ""}` }, S.room.logo || "★");
+    if (idx === FREE) {
+      const won = win?.includes(position) ? "win" : "";
+      return S.room.image
+        ? h("div", { class: `cell free pic ${won}` }, h("img", { src: S.room.image, alt: S.room.logo || "Free square" }))
+        : h("div", { class: `cell free ${won}` }, S.room.logo || "★");
+    }
     const event = S.events[idx];
     const mark = marks.get(idx);
     const state = mark ? `marked ${mark.state}` : "";
@@ -524,7 +534,9 @@ async function renderEnded() {
 // ------------------------------------------------------------------ wiring
 
 $("#share").addEventListener("click", async () => {
-  const url = `${location.origin}/room?c=${code}`;
+  // The invite link goes through the route that gives this room its own
+  // link preview, then lands back here.
+  const url = `${location.origin}/api/j/${code}`;
   try {
     if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: "Spingo", text: `Join my Spingo room ${code}`, url });
     else { await navigator.clipboard.writeText(url); toast("Invite link copied"); }
@@ -533,9 +545,40 @@ $("#share").addEventListener("click", async () => {
   }
 });
 
+/** The middle of a picture as an 800px square JPEG, small enough to send. */
+async function squareJpeg(file) {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = h("canvas", { width: 800, height: 800 });
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, 800, 800);
+  g.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 800, 800);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+}
+
+$("#pickImage").addEventListener("click", () => $("#imageFile").click());
+$("#imageFile").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    const blob = await squareJpeg(file).catch(() => null);
+    if (!blob) return void toast("That file isn't a picture this browser can read");
+    const res = await fetch(`/api${path}/image`, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: blob });
+    if (!res.ok) return void toast((await res.json().catch(() => null))?.error?.message ?? "Could not save the picture");
+    toast("Picture saved");
+    reload();
+  } catch (err) {
+    report(err);
+  }
+});
+$("#clearImage").addEventListener("click", () => api(`${path}/image`, { method: "DELETE" }).then(reload).catch(report));
+
 let settingsTimer = 0;
 $("#settings").addEventListener("input", (event) => {
   const form = event.currentTarget;
+  if (event.target.type === "file") return;
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => {
     post(`${path}/settings`, { title: form.title.value, home: form.home.value, away: form.away.value, logo: form.logo.value, listId: form.listId.value, mode: form.mode.value, afterBingo: form.afterBingo.value }).catch(report);

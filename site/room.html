@@ -4,8 +4,25 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Spingo room</title>
-    <meta name="description" content="Sports bingo you play with friends while the match is on." />
+    <meta name="description" content="Sports bingo you play with friends while the match is on. Everyone gets the same events on a shuffled card: spot one, mark it for the room, call bingo first." />
+    <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14161b" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Spingo" />
+    <meta property="og:title" content="Spingo room" />
+    <meta property="og:description" content="Sports bingo you play with friends while the match is on. Everyone gets the same events on a shuffled card: spot one, mark it for the room, call bingo first." />
+    <meta property="og:url" content="https://spingo.lgtm.page/room" />
+    <meta property="og:image" content="https://spingo.lgtm.page/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Spingo: a bingo card of things that happen during a match" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Spingo room" />
+    <meta name="twitter:description" content="Sports bingo you play with friends while the match is on. Everyone gets the same events on a shuffled card: spot one, mark it for the room, call bingo first." />
+    <meta name="twitter:image" content="https://spingo.lgtm.page/og.png" />
     <link rel="icon" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
@@ -41,6 +58,17 @@
                   <label>Home <input name="home" maxlength="30" /></label>
                   <label>Away <input name="away" maxlength="30" /></label>
                   <label>Free square <span class="hint">an emoji or a few letters</span><input name="logo" maxlength="8" placeholder="★" /></label>
+                </div>
+                <div class="row">
+                  <img id="imagePreview" class="thumb" alt="" hidden />
+                  <div class="stack" style="gap: 0.3rem">
+                    <b class="small">Game picture <span class="muted" style="font-weight: 400">fills the free square and shows when you share the link</span></b>
+                    <div class="row">
+                      <button type="button" class="tiny" id="pickImage">Choose a picture</button>
+                      <button type="button" class="quiet" id="clearImage" hidden>Remove</button>
+                      <input type="file" id="imageFile" accept="image/*" hidden />
+                    </div>
+                  </div>
                 </div>
                 <div class="fields">
                   <label>Event list <select name="listId"></select></label>
