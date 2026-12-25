@@ -2,7 +2,7 @@
 // owns the state; this page draws snapshots and applies the events the room
 // channel sends in between.
 
-import { $, CATEGORY, actions, api, avatar, ensurePlayer, getPlayer, h, lgtm, modal, mountWho, ordinal, post, report, toast } from "./app.js";
+import { $, CATEGORY, actions, api, assignColours, avatar, colourOf, ensurePlayer, getPlayer, h, lgtm, modal, mountWho, ordinal, post, report, toast } from "./app.js";
 import { MAX_SERIES, drawGraph } from "./graph.js";
 import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
 
@@ -17,6 +17,9 @@ let resultsFor = null; // the player whose card the results screen shows
 const chatSeen = new Set();
 const resolving = new Set();
 let retryBingo = 0;
+// Moves shown at once, before the server answers: idx -> the mark, or idx.
+const marking = new Map();
+const unmarking = new Set();
 
 const serverNow = () => Date.now() + skew;
 const playerOf = (playerId) => S.players.find((p) => p.id === playerId);
@@ -33,6 +36,10 @@ const seconds = (ms) => Math.max(0, Math.ceil(ms / 1000));
 async function load() {
   S = await api(path);
   skew = S.now - Date.now();
+  assignColours(S.players.map((p) => p.id));
+  // Keep what this page has done but the server has not confirmed yet.
+  S.marks = S.marks.filter((m) => !unmarking.has(m.idx));
+  for (const [idx, mark] of marking) if (!S.marks.some((m) => m.idx === idx)) S.marks.push(mark);
   render();
 }
 
@@ -96,16 +103,14 @@ async function ping() {
 
 function onEvent(type, data) {
   switch (type) {
-    case "mark":
-      if (!S.marks.some((m) => m.idx === data.idx))
-        S.marks.push({ idx: data.idx, by: data.by, at: data.at, state: "marked" });
+    case "mark": {
+      const mark = { idx: data.idx, by: data.by, at: data.at, state: "marked" };
+      S.marks = [...S.marks.filter((m) => m.idx !== data.idx), mark];
       say(`${nameOf(data.by)} marked “${eventText(data.idx)}”`);
-      if (data.by === S.me) {
-        toast(`Marked “${eventText(data.idx)}”`, { label: "Undo", ms: S.rules.undoMs - 500, run: () => post(`${path}/unmark`, { idx: data.idx }).catch(report) });
-      }
       renderLive();
       renderPlayers();
       break;
+    }
     case "unmark":
       S.marks = S.marks.filter((m) => m.idx !== data.idx);
       say(`${nameOf(data.by)} took back “${eventText(data.idx)}”`);
@@ -146,7 +151,8 @@ function onEvent(type, data) {
       addChat({ id: data.id, player: data.player, text: data.text });
       break;
     case "react":
-      burst(data.emoji, 1);
+      // Your own reaction was shown the moment you tapped it.
+      if (data.player !== S.me) burst(data.emoji, 1);
       break;
     case "poke":
       if (data.to === S.me) {
@@ -251,37 +257,61 @@ function renderLobby() {
     : mine?.ready ? "Waiting for the host to start." : "Tap ready when you're set.";
 }
 
-function cardCells(card, { mine = false, win = null } = {}) {
-  const marks = new Map(S.marks.map((m) => [m.idx, m]));
-  return card.map((idx, position) => {
-    if (idx === FREE) {
-      const won = win?.includes(position) ? "win" : "";
-      return S.room.image
-        ? h("div", { class: `cell free pic ${won}` }, h("img", { src: S.room.image, alt: S.room.logo || "Free square" }))
-        : h("div", { class: `cell free ${won}` }, S.room.logo || "★");
-    }
-    const event = S.events[idx];
-    const mark = marks.get(idx);
-    const state = mark ? `marked ${mark.state}` : "";
-    return h(
-      "button",
-      {
-        class: `cell ${state} ${win?.includes(position) ? "win" : ""}`,
-        disabled: !mine,
-        "aria-pressed": mark ? "true" : "false",
-        onclick: mine ? () => tapCell(idx) : null,
-      },
-      h("span", { class: "cat", title: CATEGORY[event.category]?.label }, CATEGORY[event.category]?.icon ?? ""),
-      event.text,
-      mark && avatar(playerOf(mark.by), "by"),
+/**
+ * Draws a card into `box`, or brings the one already there up to date.
+ * Squares are changed in place, so only a newly marked one animates.
+ */
+function syncCard(box, card, { mine = false, win = null } = {}) {
+  const key = card.join();
+  const fresh = box.dataset.card !== key || box.children.length !== card.length;
+  if (fresh) {
+    box.dataset.card = key;
+    box.replaceChildren(
+      ...card.map((idx) => {
+        if (idx === FREE) return h("div", { class: "cell free" });
+        const event = S.events[idx];
+        return h(
+          "button",
+          { class: "cell", disabled: !mine, onclick: mine ? () => tapCell(idx) : null },
+          h("span", { class: "cat", title: CATEGORY[event.category]?.label }, CATEGORY[event.category]?.icon ?? ""),
+          event.text,
+        );
+      }),
     );
+  }
+  const marks = new Map(S.marks.map((m) => [m.idx, m]));
+  card.forEach((idx, position) => {
+    const cell = box.children[position];
+    const won = win?.includes(position) ? "win" : "";
+    if (idx === FREE) {
+      const look = `${S.room.image ?? ""}|${S.room.logo}|${won}`;
+      if (cell.dataset.look === look) return;
+      cell.dataset.look = look;
+      cell.className = `cell free ${S.room.image ? "pic" : ""} ${won}`;
+      cell.replaceChildren(S.room.image ? h("img", { src: S.room.image, alt: S.room.logo || "Free square" }) : S.room.logo || "★");
+      return;
+    }
+    const mark = marks.get(idx);
+    const look = mark ? `${mark.by}|${mark.state}|${mark.pending ? "p" : ""}|${won}` : `|${won}`;
+    if (cell.dataset.look === look) return;
+    const wasMarked = cell.classList.contains("marked");
+    // Keep the stamp going when the server confirms a mark made here.
+    const pop = mark && !fresh && (!wasMarked || cell.classList.contains("pop"));
+    cell.dataset.look = look;
+    cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${won} ${pop ? "pop" : ""}`;
+    cell.setAttribute("aria-pressed", mark ? "true" : "false");
+    cell.querySelector(".by")?.remove();
+    if (mark) {
+      cell.style.setProperty("--dab-c", colourOf(mark.by));
+      cell.append(avatar(playerOf(mark.by), "by"));
+    }
   });
 }
 
 function renderLive() {
   if (S.room.status !== "live" || !me()) return;
   const mine = me();
-  $("#card").replaceChildren(...cardCells(mine.card, { mine: true }));
+  syncCard($("#card"), mine.card, { mine: true });
   const p = progress(mine.card, standing(), S.room.mode);
   $("#togo").textContent = mine.place ? `You finished ${ordinal(mine.place)} 🎉` : p.toGo === 0 ? "You have a bingo: call it!" : `${p.toGo} to go`;
   $("#modeHint").textContent = `${MODES[S.room.mode].name}: ${MODES[S.room.mode].blurb.toLowerCase()}`;
@@ -327,14 +357,18 @@ function renderPlayers() {
     .sort((a, b) => (a.p.place ?? 99) - (b.p.place ?? 99) || (a.prog?.toGo ?? 0) - (b.prog?.toGo ?? 0));
   $("#players").replaceChildren(
     ...rows.map(({ p, prog }) => {
-      const set = new Set(marked);
+      const by = new Map(S.marks.filter((m) => m.state !== "disputed").map((m) => [m.idx, m.by]));
       return h(
         "div",
         { class: `player ${p.id === S.me ? "me" : ""}` },
         avatar(p, p.online ? "" : "off"),
         h("span", { class: "name grow" }, p.name, p.id === room.host ? " 👑" : "", p.kind === "guest" ? "" : ""),
         room.status === "lobby" && (p.id === room.host ? h("span", { class: "chip" }, "Host") : h("span", { class: `chip ${p.ready ? "good" : ""}` }, p.ready ? "Ready" : "Not ready")),
-        p.card && h("button", { class: "quiet", title: `See ${p.name}'s card`, onclick: () => showCard(p) }, h("span", { class: "mini" }, p.card.map((idx) => h("i", { class: idx === FREE ? "free" : set.has(idx) ? "on" : "" })))),
+        p.card && h("button", { class: "quiet", title: `See ${p.name}'s card`, onclick: () => showCard(p) }, h("span", { class: "mini" }, p.card.map((idx) => {
+          const dot = h("i", { class: idx === FREE ? "free" : by.has(idx) ? "on" : "" });
+          if (by.has(idx)) dot.style.setProperty("--dab-c", colourOf(by.get(idx)));
+          return dot;
+        }))),
         room.status !== "lobby" && (p.place ? h("span", { class: "chip good" }, ordinal(p.place)) : prog && h("span", { class: "chip" }, `${prog.toGo} to go`)),
         room.status !== "ended" && me() && p.id !== S.me && h("button", { class: "quiet", title: `Poke ${p.name}`, onclick: () => post(`${path}/poke`, { to: p.id }).then(() => toast(`You poked ${p.name}`)).catch(report) }, "👉"),
       );
@@ -349,21 +383,56 @@ function showCard(p) {
     $("#finalCard").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
-  modal((close) => [h("h3", null, `${p.name}'s card`), h("div", { class: "card" }, cardCells(p.card)), actions(h("button", { onclick: close }, "Close"))], { wide: true });
+  const box = h("div", { class: "card" });
+  syncCard(box, p.card);
+  modal((close) => [h("h3", null, `${p.name}'s card`), box, actions(h("button", { onclick: close }, "Close"))], { wide: true });
 }
 
 // ---------------------------------------------------------------- actions
 
+/** Shows the mark straight away, then tells the server. */
+function markNow(idx) {
+  const mark = { idx, by: S.me, at: serverNow(), state: "marked", pending: true };
+  marking.set(idx, mark);
+  S.marks.push(mark);
+  renderLive();
+  renderPlayers();
+  const sent = post(`${path}/mark`, { idx }).then(
+    () => true,
+    (err) => {
+      S.marks = S.marks.filter((m) => m !== mark);
+      renderLive();
+      renderPlayers();
+      if (err.code === "already_marked") reload();
+      else report(err);
+      return false;
+    },
+  );
+  sent.finally(() => marking.delete(idx));
+  toast(`Marked “${eventText(idx)}”`, { label: "Undo", ms: S.rules.undoMs - 500, run: async () => { if (await sent) unmarkNow(idx); } });
+}
+
+function unmarkNow(idx) {
+  unmarking.add(idx);
+  S.marks = S.marks.filter((m) => m.idx !== idx);
+  renderLive();
+  renderPlayers();
+  post(`${path}/unmark`, { idx })
+    .catch((err) => { report(err); reload(); })
+    .finally(() => unmarking.delete(idx));
+}
+
 function tapCell(idx) {
   const mark = S.marks.find((m) => m.idx === idx);
-  if (!mark) return void post(`${path}/mark`, { idx }).catch((err) => (err.code === "already_marked" ? reload() : report(err)));
+  if (!mark) return void markNow(idx);
+  if (mark.pending) return;
   const age = serverNow() - mark.at;
   const canUndo = mark.by === S.me && mark.state === "marked" && age < S.rules.undoMs;
   const canDispute = mark.by !== S.me && mark.state === "marked" && age < S.rules.disputeWindowMs;
   modal((close) => {
     const act = (action) => () => { close(); post(`${path}/${action}`, { idx }).catch(report); };
     const main = canUndo
-      ? h("button", { class: "primary", onclick: act("unmark") }, "Undo my mark")
+      ? h("button", { class: "primary", onclick: () => { close(); unmarkNow(idx); } }, "Undo my mark")
       : canDispute
         ? h("button", { class: "primary", onclick: act("dispute") }, "Dispute it")
         : h("button", { class: "primary", onclick: close }, "OK");
@@ -520,7 +589,7 @@ async function renderEnded() {
   const shown = playerOf(resultsFor) ?? me() ?? order[0];
   if (shown?.card) {
     $("#cardTitle").textContent = shown.id === S.me ? "Your card" : `${shown.name}'s card`;
-    $("#finalCard").replaceChildren(...cardCells(shown.card, { win: shown.place ? findBingo(shown.card, marked, room.mode) : null }));
+    syncCard($("#finalCard"), shown.card, { win: shown.place ? findBingo(shown.card, marked, room.mode) : null });
   }
 }
 
@@ -583,7 +652,7 @@ $("#ready").addEventListener("click", () => post(`${path}/ready`, { ready: !me()
 $("#start").addEventListener("click", () => post(`${path}/start`).catch(report));
 $("#bingo").addEventListener("click", callBingo);
 $("#end").addEventListener("click", () => { if (confirm("End the game for everyone?")) post(`${path}/end`).catch(report); });
-$("#reactions").append(...REACTIONS.map((emoji) => h("button", { type: "button", title: `React ${emoji}`, onclick: () => post(`${path}/react`, { emoji }).catch(() => {}) }, emoji)));
+$("#reactions").append(...REACTIONS.map((emoji) => h("button", { type: "button", title: `React ${emoji}`, onclick: () => { burst(emoji, 1); post(`${path}/react`, { emoji }).catch(() => {}); } }, emoji)));
 $("#chat").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = event.target.text;

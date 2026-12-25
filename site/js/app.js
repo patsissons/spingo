@@ -55,9 +55,20 @@ export function h(tag, props, ...children) {
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 
-const COLOURS = ["#e5383b", "#2f6fed", "#1f8f52", "#b25e00", "#8b3fd9", "#0e8a9a", "#c2377f", "#5b6472"];
+// Dauber colours. None is close to the gold of the free square.
+export const COLOURS = ["#e5383b", "#2f6fed", "#1f8f52", "#e07b00", "#8b3fd9", "#0e8a9a", "#d6338f", "#7a5230", "#4f5bd5", "#5a9a12", "#b8324f", "#5b6472"];
+const assigned = new Map();
+
+/**
+ * Gives each of these players their own colour, in order. A room calls it
+ * with its players in the order they joined, so a colour never changes.
+ */
+export function assignColours(playerIds) {
+  playerIds.forEach((playerId, i) => assigned.set(playerId, COLOURS[i % COLOURS.length]));
+}
 
 export function colourOf(playerId) {
+  if (assigned.has(playerId)) return assigned.get(playerId);
   let sum = 0;
   for (const ch of String(playerId)) sum = (sum * 31 + ch.charCodeAt(0)) >>> 0;
   return COLOURS[sum % COLOURS.length];

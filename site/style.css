@@ -117,9 +117,11 @@ label .hint { font-weight: 400; color: var(--muted); }
 .cell .by { position: absolute; bottom: 2px; right: 3px; width: 1.5em; height: 1.5em; font-size: 0.6em; }
 .cell.marked::after {
   content: ""; position: absolute; inset: 9%; border-radius: 50%;
-  background: var(--dab); opacity: 0.42; mix-blend-mode: multiply; pointer-events: none;
-  animation: dab 0.25s ease-out;
+  background: var(--dab-c, var(--dab)); opacity: 0.42; mix-blend-mode: multiply; pointer-events: none;
 }
+/* Only a square that was just marked gets the stamp. */
+.cell.pop::after { animation: dab 0.25s ease-out; }
+.cell.pending { cursor: progress; }
 @media (prefers-color-scheme: dark) { .cell.marked::after { mix-blend-mode: screen; opacity: 0.5; } }
 .cell.upheld::after { opacity: 0.6; }
 .cell.disputed { background: repeating-linear-gradient(45deg, var(--panel) 0 8px, var(--gold) 8px 16px); }
@@ -133,7 +135,7 @@ label .hint { font-weight: 400; color: var(--muted); }
 
 .mini { display: grid; grid-template-columns: repeat(5, 7px); gap: 2px; }
 .mini i { width: 7px; height: 7px; border-radius: 2px; background: var(--line); }
-.mini i.on { background: var(--dab); }
+.mini i.on { background: var(--dab-c, var(--dab)); }
 .mini i.free { background: var(--gold); }
 
 /* Game layout */
@@ -147,6 +149,7 @@ label .hint { font-weight: 400; color: var(--muted); }
 .player.me { outline: 2px solid var(--ink); }
 .dispute { border: 2px solid var(--gold); border-radius: var(--radius); padding: 0.7rem; background: color-mix(in srgb, var(--gold) 18%, var(--panel)); display: grid; gap: 0.5rem; }
 .reactions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.reactions button:active { transform: scale(1.25); }
 .reactions button { font-size: 1.25rem; padding: 0.2rem 0.5rem; border-color: var(--line); box-shadow: none; }
 .chat { display: grid; gap: 0.5rem; }
 .chatlog { height: 15rem; overflow-y: auto; display: grid; align-content: start; gap: 0.3rem; padding-right: 0.25rem; overscroll-behavior: contain; }
