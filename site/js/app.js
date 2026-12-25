@@ -92,6 +92,7 @@ export function toast(message, action) {
 
 /** Shows a failure the player can act on; returns undefined so it chains. */
 export function report(err) {
+  if (err instanceof Cancelled) return;
   console.error(err);
   toast(err instanceof ApiError ? err.message : "Something went wrong");
 }
@@ -108,53 +109,71 @@ export async function getPlayer() {
 
 /**
  * The current player, asking for a name first if there is none yet.
- * Resolves only once there is a player.
+ * Rejects with Cancelled if they close the dialog instead.
  */
 export async function ensurePlayer() {
   if (await getPlayer()) return player;
-  return new Promise((resolve) => {
-    waiting.push(resolve);
-    if (waiting.length === 1) nameDialog({ required: true });
+  return new Promise((resolve, reject) => {
+    waiting.push({ resolve, reject });
+    if (waiting.length === 1) nameDialog();
   });
 }
 
-export function nameDialog({ required = false } = {}) {
-  const input = h("input", { name: "name", maxLength: 24, required: true, autocomplete: "nickname", placeholder: "Your name", value: player?.name ?? "" });
-  const dialog = h(
-    "dialog",
-    null,
-    h(
-      "form",
-      {
-        class: "stack",
-        onsubmit: async (event) => {
-          event.preventDefault();
-          try {
-            player = (await post("/session", { name: input.value })).player;
-            dialog.close();
-            dialog.remove();
-            waiting.splice(0).forEach((resolve) => resolve(player));
-            document.dispatchEvent(new CustomEvent("player", { detail: player }));
-          } catch (err) {
-            report(err);
-          }
-        },
-      },
-      h("h3", null, player ? "Change your name" : "Who's playing?"),
-      h("label", null, "Name", input),
-      h(
-        "div",
-        { class: "row spread" },
-        h("button", { class: "primary" }, player ? "Save" : "Play as guest"),
-        !lgtm.user && h("button", { type: "button", class: "quiet", onclick: () => lgtm.auth.login() }, "Sign in instead"),
-        !required && h("button", { type: "button", class: "quiet", onclick: () => { dialog.close(); dialog.remove(); } }, "Cancel"),
-      ),
-      !player && h("p", { class: "small muted" }, "Guests keep their scores on this device only. Sign in to keep them everywhere."),
-    ),
-  );
-  if (required) dialog.addEventListener("cancel", (event) => event.preventDefault());
+/** Thrown when someone closes a dialog they were asked to answer. */
+export class Cancelled extends Error {}
+
+/**
+ * Opens a dialog that closes on Escape or a click outside it.
+ * `build(close)` returns its children. End with actions(...) for buttons.
+ */
+export function modal(build, { wide = false, onClose } = {}) {
+  const dialog = h("dialog", { class: wide ? "wide" : "" });
+  const close = () => dialog.close();
+  dialog.append(h("div", { class: "modal stack" }, build(close)));
+  // The padded box inside covers the dialog, so a click that lands on the
+  // dialog element itself is a click on the backdrop.
+  dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
+  dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); });
   document.body.append(dialog);
   dialog.showModal();
+  return close;
+}
+
+/** A dialog's buttons: the main one on the right, the rest on the left. */
+export const actions = (primary, ...secondary) =>
+  h("div", { class: "actions" }, h("div", { class: "row" }, secondary), primary);
+
+export function nameDialog() {
+  const input = h("input", { name: "name", maxLength: 24, required: true, autocomplete: "nickname", placeholder: "Your name", value: player?.name ?? "" });
+  let close = () => {};
+  const form = h(
+    "form",
+    {
+      class: "stack",
+      onsubmit: async (event) => {
+        event.preventDefault();
+        try {
+          player = (await post("/session", { name: input.value })).player;
+          waiting.splice(0).forEach((w) => w.resolve(player));
+          close();
+          document.dispatchEvent(new CustomEvent("player", { detail: player }));
+        } catch (err) {
+          report(err);
+        }
+      },
+    },
+    h("h3", null, player ? "Change your name" : "Who's playing?"),
+    h("label", null, "Name", input),
+    !player && h("p", { class: "small muted" }, "Guests keep their scores on this device only. Sign in to keep them everywhere."),
+    actions(
+      h("button", { class: "primary" }, player ? "Save" : "Play as guest"),
+      h("button", { type: "button", onclick: () => close() }, "Cancel"),
+      !lgtm.user && h("button", { type: "button", class: "quiet", onclick: () => lgtm.auth.login() }, "Sign in instead"),
+    ),
+  );
+  close = modal(() => form, {
+    onClose: () => waiting.splice(0).forEach((w) => w.reject(new Cancelled("No name chosen"))),
+  });
   input.select();
 }
 

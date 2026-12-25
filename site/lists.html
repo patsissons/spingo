@@ -39,12 +39,17 @@
       <main class="stack">
         <section class="panel stack" id="browse">
           <div class="row spread"><h2>Event lists</h2><button class="primary tiny" id="new">New list</button></div>
-          <p class="muted small">A game draws 24 events from its list, so longer lists mean every game is different.</p>
+          <p class="muted small">Tap a list to see what's in it. A game draws 24 events from its list, so longer lists mean every game is different.</p>
           <ul class="list" id="lists"></ul>
         </section>
 
         <section class="panel stack" id="editor" hidden>
-          <div class="row spread"><h2 id="editorTitle">New list</h2><button class="quiet" id="back">Back to lists</button></div>
+          <div class="row spread"><h2 id="editorTitle" class="one-line grow">New list</h2><button class="quiet" id="back">‹ All lists</button></div>
+          <div id="view" class="stack" hidden>
+            <p class="muted small" id="viewNote"></p>
+            <div class="readlist" id="viewEvents"></div>
+            <div><button type="button" id="copy">Make my own copy to edit</button></div>
+          </div>
           <form id="form" class="stack">
             <div class="fields">
               <label>Name <input name="name" maxlength="60" required /></label>
@@ -63,10 +68,9 @@
               <span class="row"><button type="button" class="tiny" id="add">Add event</button><button type="button" class="tiny" id="paste">Paste many</button></span>
             </div>
             <div class="events" id="events"></div>
-            <div class="row" id="actions">
+            <div class="actions">
+              <div class="row"><button type="button" id="remove" hidden>Delete list</button></div>
               <button class="primary" id="save">Save list</button>
-              <button type="button" id="remove" hidden>Delete list</button>
-              <button type="button" id="copy" hidden>Make my own copy</button>
             </div>
           </form>
         </section>

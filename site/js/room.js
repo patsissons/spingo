@@ -2,7 +2,7 @@
 // owns the state; this page draws snapshots and applies the events the room
 // channel sends in between.
 
-import { $, CATEGORY, api, avatar, ensurePlayer, getPlayer, h, lgtm, mountWho, ordinal, post, report, toast } from "./app.js";
+import { $, CATEGORY, actions, api, avatar, ensurePlayer, getPlayer, h, lgtm, modal, mountWho, ordinal, post, report, toast } from "./app.js";
 import { MAX_SERIES, drawGraph } from "./graph.js";
 import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
 
@@ -52,16 +52,21 @@ async function begin() {
     if (err.status === 404) return void ($("#missing").hidden = false);
     throw err;
   }
-  if (!me() && S.room.status !== "ended") {
-    await ensurePlayer();
-    await post(`${path}/join`).catch(report);
-    await load();
-  }
   connect();
+  join().catch(report);
   setInterval(tick, 500);
   setInterval(ping, 20_000);
   ping();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
+}
+
+/** Takes a seat, asking for a name first. Closing that leaves you watching. */
+async function join() {
+  if (me() || S.room.status === "ended") return;
+  await ensurePlayer();
+  await post(`${path}/join`);
+  await load();
+  ping();
 }
 
 function connect() {
@@ -188,6 +193,7 @@ function render() {
   $("#lobby").hidden = room.status !== "lobby";
   $("#live").hidden = room.status !== "live" || !me();
   $("#ended").hidden = room.status !== "ended";
+  $("#watching").hidden = Boolean(me()) || room.status === "ended";
   $("#chat").hidden = !me();
   $("#reactions").hidden = !me();
   for (const c of S.chat) addChat(c);
@@ -343,13 +349,7 @@ function showCard(p) {
     $("#finalCard").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
-  const dialog = h(
-    "dialog",
-    { class: "wide", onclose: () => dialog.remove(), onclick: (event) => { if (event.target === dialog) dialog.close(); } },
-    h("div", { class: "stack" }, h("div", { class: "row spread" }, h("h3", null, `${p.name}'s card`), h("button", { class: "tiny", onclick: () => dialog.close() }, "Close")), h("div", { class: "card" }, cardCells(p.card))),
-  );
-  document.body.append(dialog);
-  dialog.showModal();
+  modal((close) => [h("h3", null, `${p.name}'s card`), h("div", { class: "card" }, cardCells(p.card)), actions(h("button", { onclick: close }, "Close"))], { wide: true });
 }
 
 // ---------------------------------------------------------------- actions
@@ -360,26 +360,19 @@ function tapCell(idx) {
   const age = serverNow() - mark.at;
   const canUndo = mark.by === S.me && mark.state === "marked" && age < S.rules.undoMs;
   const canDispute = mark.by !== S.me && mark.state === "marked" && age < S.rules.disputeWindowMs;
-  const act = (action) => () => { dialog.close(); post(`${path}/${action}`, { idx }).catch(report); };
-  const dialog = h(
-    "dialog",
-    { onclose: () => dialog.remove(), onclick: (event) => { if (event.target === dialog) dialog.close(); } },
-    h(
-      "div",
-      { class: "stack" },
+  modal((close) => {
+    const act = (action) => () => { close(); post(`${path}/${action}`, { idx }).catch(report); };
+    const main = canUndo
+      ? h("button", { class: "primary", onclick: act("unmark") }, "Undo my mark")
+      : canDispute
+        ? h("button", { class: "primary", onclick: act("dispute") }, "Dispute it")
+        : h("button", { class: "primary", onclick: close }, "OK");
+    return [
       h("h3", null, eventText(idx)),
-      h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? "Locked in." : canDispute ? "" : mark.by === S.me ? "" : "Too late to dispute."),
-      h(
-        "div",
-        { class: "row" },
-        canUndo && h("button", { class: "primary", onclick: act("unmark") }, "Undo my mark"),
-        canDispute && h("button", { class: "primary", onclick: act("dispute") }, "Dispute: it didn't happen"),
-        h("button", { onclick: () => dialog.close() }, "Close"),
-      ),
-    ),
-  );
-  document.body.append(dialog);
-  dialog.showModal();
+      h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? "Locked in." : canDispute ? "Dispute it if it didn't happen: the room votes." : mark.by === S.me ? "" : "Too late to dispute."),
+      actions(main, (canUndo || canDispute) && h("button", { onclick: close }, "Cancel")),
+    ];
+  });
 }
 
 async function callBingo() {
@@ -533,6 +526,7 @@ async function renderEnded() {
 
 // ------------------------------------------------------------------ wiring
 
+$("#joinRoom").addEventListener("click", () => join().catch(report));
 $("#share").addEventListener("click", async () => {
   // The invite link goes through the route that gives this room its own
   // link preview, then lands back here.

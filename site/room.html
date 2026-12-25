@@ -38,13 +38,18 @@
       <main class="stack" id="room" hidden>
         <section class="row spread">
           <div class="stack" style="gap: 0.2rem">
-            <h1 id="title"></h1>
+            <h1 id="title" style="overflow-wrap: anywhere"></h1>
             <p class="muted small" id="subtitle"></p>
           </div>
           <div class="row">
             <span class="chip" id="status"></span>
             <button id="share" title="Copy the invite link"><span class="code" id="code"></span> <span class="small">Copy link</span></button>
           </div>
+        </section>
+
+        <section class="panel row spread" id="watching" hidden>
+          <span>You're watching this room.</span>
+          <button class="primary" id="joinRoom">Join the game</button>
         </section>
 
         <div class="game">

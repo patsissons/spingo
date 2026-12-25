@@ -155,7 +155,11 @@ label .hint { font-weight: 400; color: var(--muted); }
 .chat form { display: flex; gap: 0.4rem; }
 
 /* Overlays */
-dialog { border: 2px solid var(--ink); border-radius: var(--radius); background: var(--panel); color: var(--ink); padding: 1.1rem; width: min(26rem, calc(100vw - 2rem)); box-shadow: 0 8px 0 var(--ink); }
+dialog { border: 2px solid var(--ink); border-radius: var(--radius); background: var(--panel); color: var(--ink); padding: 0; width: min(26rem, calc(100vw - 2rem)); box-shadow: 0 8px 0 var(--ink); }
+.modal { padding: 1.1rem; }
+.actions { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; flex-wrap: wrap-reverse; }
+.actions > .row { flex: 1 1 auto; }
+.actions > :last-child { margin-left: auto; }
 dialog::backdrop { background: rgb(0 0 0 / 50%); }
 dialog.wide { width: min(34rem, calc(100vw - 2rem)); }
 #toasts { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); display: grid; gap: 0.4rem; z-index: 50; width: min(26rem, calc(100vw - 2rem)); pointer-events: none; }
@@ -184,3 +188,23 @@ table { border-collapse: collapse; width: 100%; }
 .events { display: grid; gap: 0.35rem; }
 .events .ev { display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem auto; gap: 0.35rem; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01s !important; } }
+
+/* Text that must stay on one line. */
+button, .btn, .chip, .logo, .top nav a, h2, th, .code, select, .place { white-space: nowrap; }
+.one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.list li > a, .list li > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.list li > :not(.grow) { flex: none; }
+.results td:first-child { white-space: nowrap; }
+.chatlog .msg b { white-space: nowrap; }
+button.wrap-ok { white-space: normal; text-align: left; border-radius: 16px; }
+
+/* List rows open on a tap anywhere. */
+.list li.link { cursor: pointer; }
+.list li.link:hover { background: color-mix(in srgb, var(--line) 60%, transparent); }
+.list li.link a::after { content: " ›"; color: var(--muted); }
+.readlist { display: grid; gap: 1rem; }
+.readlist ul { margin: 0.3rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.15rem; }
+.readlist h3 { font-size: 1rem; }
+.eg { font: 0.85rem/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--line) 40%, transparent); border-radius: 8px; padding: 0.5rem 0.7rem; white-space: pre-wrap; }
+@media (max-width: 30rem) { .list li .hide-narrow { display: none; } }
+@media (max-width: 30rem) { .events .ev { grid-template-columns: minmax(0, 1fr) 4.2rem auto; } }
