@@ -78,7 +78,7 @@ export async function snapshot(ctx, room, me) {
       code,
     ).all(),
     sql(ctx, "SELECT idx, text, category FROM room_events WHERE room = ? ORDER BY idx", code).all(),
-    sql(ctx, "SELECT idx, by, at, state FROM marks WHERE room = ?", code).all(),
+    sql(ctx, "SELECT idx, by, at, state, also FROM marks WHERE room = ?", code).all(),
     sql(
       ctx,
       `SELECT d.id, d.idx, d.marked_by, d.opened_by, d.opened_at, d.closes_at,
@@ -135,7 +135,7 @@ export async function snapshot(ctx, room, me) {
       online: time - p.seen < ONLINE_MS,
     })),
     events: events.results,
-    marks: marks.results,
+    marks: marks.results.map((m) => ({ ...m, also: JSON.parse(m.also) })),
     disputes: disputes.results.map((d) => ({
       id: d.id,
       idx: d.idx,

@@ -225,7 +225,20 @@ const actions = {
       "INSERT INTO marks (room, idx, by, at, state) VALUES (?, ?, ?, ?, 'marked') ON CONFLICT (room, idx) DO NOTHING",
       room.code, idx, player.id, time,
     ).run();
-    need(ctx, made.meta.changes, 409, "already_marked", "Someone already marked that");
+    if (!made.meta.changes) {
+      // Someone got there first: add this player to the square as having
+      // seen it too. It changes nothing else about the mark.
+      const added = await sql(
+        ctx,
+        `UPDATE marks SET also = json_insert(also, '$[#]', ?3)
+         WHERE room = ?1 AND idx = ?2 AND by != ?3
+           AND NOT EXISTS (SELECT 1 FROM json_each(marks.also) WHERE value = ?3)`,
+        room.code, idx, player.id,
+      ).run();
+      if (added.meta.changes)
+        await emit(ctx, room.code, "also", { idx, player: player.id }, { player: player.id, at: time });
+      return { ok: true, also: true };
+    }
     await emit(ctx, room.code, "mark", { idx, by: player.id }, { player: player.id, at: time });
     return { ok: true };
   },
@@ -252,6 +265,7 @@ const actions = {
     const mark = await sql(ctx, "SELECT * FROM marks WHERE room = ? AND idx = ?", room.code, idx).first();
     need(ctx, mark, 409, "not_marked", "That square is not marked");
     need(ctx, mark.by !== player.id, 409, "own_mark", "Undo your own mark instead");
+    need(ctx, !JSON.parse(mark.also).includes(player.id), 409, "own_mark", "You said you saw that too");
     need(ctx, mark.state === "marked", 409, "settled", "That square has already been ruled on");
     need(ctx, time - mark.at <= DISPUTE_WINDOW_MS, 409, "too_late", "It is too late to dispute that");
     const claimed = await sql(

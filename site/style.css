@@ -108,13 +108,18 @@ label .hint { font-weight: 400; color: var(--muted); }
   aspect-ratio: 1; border: 0; border-radius: 8px; box-shadow: none; padding: 4px;
   background: var(--panel); color: var(--ink); position: relative; overflow: hidden;
   display: grid; place-items: center; text-align: center;
-  font-weight: 650; font-size: clamp(0.56rem, 2.75cqi, 0.95rem); line-height: 1.12;
-  hyphens: auto; overflow-wrap: anywhere; cursor: pointer;
+  font-weight: 650; font-size: calc(clamp(0.56rem, 2.75cqi, 0.95rem) * var(--fit, 1)); line-height: 1.12;
+  hyphens: manual; overflow-wrap: normal; word-break: normal; cursor: pointer;
 }
 .cell:disabled { opacity: 1; cursor: default; }
 .cell:active:not(:disabled) { transform: scale(0.96); box-shadow: none; }
 .cell .cat { position: absolute; top: 2px; left: 4px; font-size: 0.7em; opacity: 0.55; }
-.cell .pip { position: absolute; bottom: 4px; right: 4px; z-index: 1; width: 0.85em; height: 0.85em; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); }
+/* Whole words only, on as many lines as fit, then an ellipsis. */
+.cell .txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; max-width: 100%; }
+/* Other players who tapped this square: newest on the left. */
+.cell .pips { position: absolute; bottom: 4px; right: 4px; z-index: 1; display: flex; flex-direction: row-reverse; }
+.cell .pip { width: 0.85em; height: 0.85em; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); }
+.cell .pip + .pip { margin-right: -0.2em; }
 .cell.marked::after {
   content: ""; position: absolute; inset: 9%; border-radius: 50%;
   background: var(--dab-c, var(--dab)); opacity: 0.42; mix-blend-mode: multiply; pointer-events: none;
@@ -213,3 +218,4 @@ button.wrap-ok { white-space: normal; text-align: left; border-radius: 16px; }
 .eg { font: 0.85rem/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--line) 40%, transparent); border-radius: 8px; padding: 0.5rem 0.7rem; white-space: pre-wrap; }
 @media (max-width: 30rem) { .list li .hide-narrow { display: none; } }
 @media (max-width: 30rem) { .events .ev { grid-template-columns: minmax(0, 1fr) 4.2rem auto; } }
+.cell .txt { font-size: calc(1em * var(--fit, 1)); }

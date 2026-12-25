@@ -37,6 +37,9 @@ async function load() {
   S = await api(path);
   skew = S.now - Date.now();
   assignColours(S.players.map((p) => p.id));
+  // The header drew your avatar before the room gave you a colour.
+  if (me() && $(".who .avatar")?.style.getPropertyValue("--c") !== colourOf(S.me))
+    document.dispatchEvent(new CustomEvent("player", { detail: await getPlayer() }));
   // Keep what this page has done but the server has not confirmed yet.
   S.marks = S.marks.filter((m) => !unmarking.has(m.idx));
   for (const [idx, mark] of marking) if (!S.marks.some((m) => m.idx === idx)) S.marks.push(mark);
@@ -104,11 +107,18 @@ async function ping() {
 function onEvent(type, data) {
   switch (type) {
     case "mark": {
-      const mark = { idx: data.idx, by: data.by, at: data.at, state: "marked" };
+      const mark = { idx: data.idx, by: data.by, at: data.at, state: "marked", also: [] };
       S.marks = [...S.marks.filter((m) => m.idx !== data.idx), mark];
       say(`${nameOf(data.by)} marked “${eventText(data.idx)}”`);
       renderLive();
       renderPlayers();
+      break;
+    }
+    case "also": {
+      const mark = S.marks.find((m) => m.idx === data.idx);
+      if (mark && !mark.pending && !mark.also.includes(data.player)) mark.also.push(data.player);
+      say(`${nameOf(data.player)} saw “${eventText(data.idx)}” too`);
+      renderLive();
       break;
     }
     case "unmark":
@@ -258,9 +268,20 @@ function renderLobby() {
 }
 
 /**
+ * An event's text for a square. Words are never split, so text with a long
+ * word is set a little smaller to give that word room.
+ */
+function fitted(text) {
+  const longest = Math.max(...text.split(/\s+/).map((word) => word.length));
+  const node = h("span", { class: "txt", title: text }, text);
+  if (longest > 9) node.style.setProperty("--fit", Math.max(0.72, 9 / longest).toFixed(2));
+  return node;
+}
+
+/**
  * Draws a card into `box`, or brings the one already there up to date.
  * Squares are changed in place, so only a newly marked one animates.
- * The pip in the corner of a dab is the colour of the player who spotted it.
+ * The pips in the corner of a dab are the other players who tapped it.
  */
 function syncCard(box, card, { owner, mine = false, win = null } = {}) {
   // Every dab on a card is in its owner's colour, whoever spotted the event.
@@ -277,7 +298,7 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
           "button",
           { class: "cell", disabled: !mine, onclick: mine ? () => tapCell(idx) : null },
           h("span", { class: "cat", title: CATEGORY[event.category]?.label }, CATEGORY[event.category]?.icon ?? ""),
-          event.text,
+          fitted(event.text),
         );
       }),
     );
@@ -295,7 +316,9 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
       return;
     }
     const mark = marks.get(idx);
-    const look = mark ? `${mark.by}|${mark.state}|${mark.pending ? "p" : ""}|${won}` : `|${won}`;
+    // Everyone else who tapped this square. Your own dab already says you did.
+    const others = mark ? [mark.by, ...(mark.also ?? [])].filter((playerId) => playerId !== S.me) : [];
+    const look = mark ? `${others.join()}|${mark.state}|${mark.pending ? "p" : ""}|${won}` : `|${won}`;
     if (cell.dataset.look === look) return;
     const wasMarked = cell.classList.contains("marked");
     // Keep the stamp going when the server confirms a mark made here.
@@ -303,11 +326,15 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
     cell.dataset.look = look;
     cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${won} ${pop ? "pop" : ""}`;
     cell.setAttribute("aria-pressed", mark ? "true" : "false");
-    cell.querySelector(".pip")?.remove();
-    if (mark) {
-      const pip = h("span", { class: "pip", title: `Spotted by ${nameOf(mark.by)}` });
-      pip.style.setProperty("--c", colourOf(mark.by));
-      cell.append(pip);
+    cell.querySelector(".pips")?.remove();
+    if (others.length) {
+      cell.append(
+        h("span", { class: "pips", title: `Spotted by ${others.map(nameOf).join(", ")}` }, others.map((playerId) => {
+          const pip = h("span", { class: "pip" });
+          pip.style.setProperty("--c", colourOf(playerId));
+          return pip;
+        })),
+      );
     }
   });
 }
@@ -392,19 +419,22 @@ function showCard(p) {
 
 /** Shows the mark straight away, then tells the server. */
 function markNow(idx) {
-  const mark = { idx, by: S.me, at: serverNow(), state: "marked", pending: true };
+  const mark = { idx, by: S.me, at: serverNow(), state: "marked", also: [], pending: true };
   marking.set(idx, mark);
   S.marks.push(mark);
   renderLive();
   renderPlayers();
   const sent = post(`${path}/mark`, { idx }).then(
-    () => true,
+    (result) => {
+      // Someone else marked it a moment earlier: it's their mark, with us added.
+      if (result.also) reload();
+      return !result.also;
+    },
     (err) => {
       S.marks = S.marks.filter((m) => m !== mark);
       renderLive();
       renderPlayers();
-      if (err.code === "already_marked") reload();
-      else report(err);
+      report(err);
       return false;
     },
   );
@@ -428,7 +458,8 @@ function tapCell(idx) {
   if (mark.pending) return;
   const age = serverNow() - mark.at;
   const canUndo = mark.by === S.me && mark.state === "marked" && age < S.rules.undoMs;
-  const canDispute = mark.by !== S.me && mark.state === "marked" && age < S.rules.disputeWindowMs;
+  const sawIt = mark.by === S.me || mark.also.includes(S.me);
+  const canDispute = !sawIt && mark.state === "marked" && age < S.rules.disputeWindowMs;
   modal((close) => {
     const act = (action) => () => { close(); post(`${path}/${action}`, { idx }).catch(report); };
     const main = canUndo
@@ -439,7 +470,11 @@ function tapCell(idx) {
     return [
       h("h3", null, eventText(idx)),
       h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? "Locked in." : canDispute ? "Dispute it if it didn't happen: the room votes." : mark.by === S.me ? "" : "Too late to dispute."),
-      actions(main, (canUndo || canDispute) && h("button", { onclick: close }, "Cancel")),
+      actions(
+        main,
+        (canUndo || canDispute) && h("button", { onclick: close }, "Cancel"),
+        !sawIt && h("button", { onclick: () => { close(); post(`${path}/mark`, { idx }).catch(report); } }, "I saw it too"),
+      ),
     ];
   });
 }
