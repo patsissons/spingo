@@ -3,7 +3,7 @@
 // channel sends in between.
 
 import { $, CATEGORY, actions, api, assignColours, avatar, colourOf, ensurePlayer, getPlayer, h, lgtm, modal, mountWho, ordinal, post, report, toast } from "./app.js";
-import { gameAwards } from "./awards.js";
+import { gameAwards, gameFacts } from "./awards.js";
 import { MAX_SERIES, drawGraph } from "./graph.js";
 import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
 
@@ -599,13 +599,17 @@ async function renderEnded() {
   // Drawn once, so the cards don't replay their entrance on every update.
   if (!awardsShown) {
     awardsShown = true;
-    const awards = gameAwards({
+    const input = {
       players: S.players.filter((p) => p.card).map((p) => ({ ...p, toGo: progress(p.card, marked, room.mode).toGo })),
       timeline,
       votes,
       events: S.events,
+      mode: room.mode,
       start,
-    });
+      end: start + duration,
+    };
+    const awards = gameAwards(input);
+    $("#facts").replaceChildren(...gameFacts(input).map((f) => h("div", { class: "fact", dataset: { fact: f.id } }, h("b", null, f.value), h("span", null, f.label))));
     $("#awards").replaceChildren(
       ...awards.map((award, i) => {
         const p = playerOf(award.playerId);
@@ -617,7 +621,7 @@ async function renderEnded() {
           h("span", { class: "winner" }, avatar(p), h("span", { class: "one-line" }, p.name)),
           h("span", { class: "why" }, award.value),
         );
-        node.style.setProperty("--i", i);
+        node.style.setProperty("--i", Math.min(i, 24));
         return node;
       }),
     );
