@@ -236,7 +236,7 @@ function renderLobby() {
       for (const [key, mode] of Object.entries(MODES)) form.mode.append(h("option", { value: key }, `${mode.name}: ${mode.blurb.toLowerCase()}`));
     if (lists.length && form.listId.options.length !== lists.length)
       form.listId.replaceChildren(...lists.map((l) => h("option", { value: l.id }, `${l.name} (${l.count})`)));
-    const values = { title: room.title, home: room.home, away: room.away, logo: room.logo, mode: room.mode, afterBingo: room.afterBingo, listId: room.list?.id };
+    const values = { title: room.title, home: room.home, away: room.away, logo: room.logo, mode: room.mode, afterBingo: room.afterBingo, disputeLimit: room.disputeLimit, listId: room.list?.id };
     for (const [name, value] of Object.entries(values)) {
       if (document.activeElement !== form[name] && value !== undefined) form[name].value = value;
     }
@@ -250,6 +250,7 @@ function renderLobby() {
       h("li", null, "📋 ", room.list ? `${room.list.name}: 24 of ${room.list.count} events` : "No list chosen"),
       h("li", null, "🏁 ", `${MODES[room.mode].name}: ${MODES[room.mode].blurb.toLowerCase()}`),
       h("li", null, "🥇 ", room.afterBingo === "end" ? "The first bingo ends the game" : "After the first bingo, play on for places"),
+      h("li", null, "🦓 ", room.disputeLimit === 0 ? "No disputes this game" : `${room.disputeLimit === 1 ? "1 dispute" : `${room.disputeLimit} disputes`} each. A ruling on a square is final.`),
     );
   }
   const mine = me();
@@ -347,6 +348,8 @@ function renderLive() {
   const p = progress(mine.card, standing(), S.room.mode);
   $("#togo").textContent = mine.place ? `You finished ${ordinal(mine.place)} 🎉` : p.toGo === 0 ? "You have a bingo: call it!" : `${p.toGo} to go`;
   $("#modeHint").textContent = `${MODES[S.room.mode].name}: ${MODES[S.room.mode].blurb.toLowerCase()}`;
+  const left = disputesLeft();
+  $("#disputesLeft").textContent = S.room.disputeLimit === 0 ? "Disputes are off" : `${left === 1 ? "1 dispute" : `${left} disputes`} left`;
   $("#end").hidden = !isHost();
   renderDisputes();
   tick();
@@ -418,6 +421,8 @@ function showCard(p) {
 
 // ---------------------------------------------------------------- actions
 
+const disputesLeft = () => Math.max(0, S.room.disputeLimit - (me()?.disputesUsed ?? 0));
+
 /** Shows the mark straight away, then tells the server. */
 function markNow(idx) {
   const mark = { idx, by: S.me, at: serverNow(), state: "marked", also: [], pending: true };
@@ -460,7 +465,10 @@ function tapCell(idx) {
   const age = serverNow() - mark.at;
   const canUndo = mark.by === S.me && mark.state === "marked" && age < S.rules.undoMs;
   const sawIt = mark.by === S.me || mark.also.includes(S.me);
-  const canDispute = !sawIt && mark.state === "marked" && age < S.rules.disputeWindowMs;
+  const ruled = S.rulings.some((r) => r.idx === idx);
+  const left = disputesLeft();
+  const open = !sawIt && mark.state === "marked" && age < S.rules.disputeWindowMs && !ruled;
+  const canDispute = open && left > 0;
   modal((close) => {
     const act = (action) => () => { close(); post(`${path}/${action}`, { idx }).catch(report); };
     const main = canUndo
@@ -470,7 +478,7 @@ function tapCell(idx) {
         : h("button", { class: "primary", onclick: close }, "OK");
     return [
       h("h3", null, eventText(idx)),
-      h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? "Locked in." : canDispute ? "Dispute it if it didn't happen: the room votes." : mark.by === S.me ? "" : "Too late to dispute."),
+      h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? (ruled ? "The room ruled that it stands, and that's final." : "Locked in by a bingo.") : canDispute ? `Dispute it if it didn't happen: the room votes, and the ruling is final. You have ${left === 1 ? "1 dispute" : `${left} disputes`} left.` : sawIt ? "" : ruled ? "The room already ruled on this square, and that's final." : S.room.disputeLimit === 0 ? "Disputes are off for this game." : open ? "You've used all your disputes." : "Too late to dispute."),
       actions(
         main,
         (canUndo || canDispute) && h("button", { onclick: close }, "Cancel"),
@@ -712,7 +720,7 @@ $("#settings").addEventListener("input", (event) => {
   if (event.target.type === "file") return;
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => {
-    post(`${path}/settings`, { title: form.title.value, home: form.home.value, away: form.away.value, logo: form.logo.value, listId: form.listId.value, mode: form.mode.value, afterBingo: form.afterBingo.value }).catch(report);
+    post(`${path}/settings`, { title: form.title.value, home: form.home.value, away: form.away.value, logo: form.logo.value, disputeLimit: form.disputeLimit.value === "" ? 3 : Number(form.disputeLimit.value), listId: form.listId.value, mode: form.mode.value, afterBingo: form.afterBingo.value }).catch(report);
   }, 400);
 });
 $("#settings").addEventListener("submit", (event) => event.preventDefault());

@@ -68,12 +68,13 @@ export async function emit(ctx, code, type, data = {}, options = {}) {
 /** Everything a page needs to draw a room for `me` (who may be null). */
 export async function snapshot(ctx, room, me) {
   const code = room.code;
-  const [players, events, marks, disputes, chat, list] = await Promise.all([
+  const [players, events, marks, disputes, chat, list, rulings] = await Promise.all([
     sql(
       ctx,
       `SELECT rp.player AS id, p.name, p.picture, p.kind, rp.ready, rp.card,
               rp.place, rp.bingo_at, rp.cooldown_until, rp.seen, rp.joined,
-              rp.reacts, rp.pokes, rp.poked
+              rp.reacts, rp.pokes, rp.poked,
+              (SELECT COUNT(*) FROM disputes d WHERE d.room = rp.room AND d.opened_by = rp.player) AS disputes_used
        FROM room_players rp JOIN players p ON p.id = rp.player
        WHERE rp.room = ? ORDER BY rp.joined`,
       code,
@@ -101,6 +102,7 @@ export async function snapshot(ctx, room, me) {
           room.list_id,
         ).first()
       : null,
+    sql(ctx, "SELECT idx, result, marked_by FROM disputes WHERE room = ? AND result IS NOT NULL", code).all(),
   ]);
   const time = now();
   return {
@@ -117,6 +119,7 @@ export async function snapshot(ctx, room, me) {
       image: imagePath(room),
       mode: room.mode,
       afterBingo: room.after_bingo,
+      disputeLimit: room.dispute_limit,
       groupId: room.group_id,
       list,
       created: room.created,
@@ -135,6 +138,7 @@ export async function snapshot(ctx, room, me) {
       cooldownUntil: p.id === me?.id ? p.cooldown_until : 0,
       online: time - p.seen < ONLINE_MS,
       fx: { reacts: p.reacts, pokes: p.pokes, poked: p.poked },
+      disputesUsed: p.disputes_used,
     })),
     events: events.results,
     marks: marks.results.map((m) => ({ ...m, also: JSON.parse(m.also) })),
@@ -148,6 +152,8 @@ export async function snapshot(ctx, room, me) {
       votes: d.votes,
       mine: d.mine,
     })),
+    // Squares a dispute has settled. A ruling is final: no second dispute.
+    rulings: rulings.results.map((r) => ({ idx: r.idx, result: r.result, markedBy: r.marked_by })),
     chat: chat.results
       .reverse()
       .map((c) => ({ id: c.id, at: c.at, player: c.player, text: JSON.parse(c.data).text })),

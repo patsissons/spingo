@@ -141,8 +141,8 @@ const actions = {
     const s = await readSettings(ctx, body, player, room);
     await sql(
       ctx,
-      "UPDATE rooms SET title = ?, home = ?, away = ?, logo = ?, list_id = ?, mode = ?, after_bingo = ?, group_id = ? WHERE code = ?",
-      s.title, s.home, s.away, s.logo, s.list_id, s.mode, s.after_bingo, s.group_id, room.code,
+      "UPDATE rooms SET title = ?, home = ?, away = ?, logo = ?, list_id = ?, mode = ?, after_bingo = ?, dispute_limit = ?, group_id = ? WHERE code = ?",
+      s.title, s.home, s.away, s.logo, s.list_id, s.mode, s.after_bingo, s.dispute_limit, s.group_id, room.code,
     ).run();
     await emit(ctx, room.code, "settings", {}, { log: false });
     return { ok: true };
@@ -220,6 +220,14 @@ const actions = {
     await loadSeat(ctx, room, player);
     const idx = eventIndex(ctx, body.idx);
     const time = now();
+    // A mark the room voted off cannot simply be put back by its maker:
+    // someone else has to see it happen.
+    const wiped = await sql(
+      ctx,
+      "SELECT 1 FROM disputes WHERE room = ? AND idx = ? AND result = 'overturned' AND marked_by = ?",
+      room.code, idx, player.id,
+    ).first();
+    need(ctx, !wiped, 409, "ruled_out", "The room ruled against your mark there. Someone else has to mark it.");
     const made = await sql(
       ctx,
       "INSERT INTO marks (room, idx, by, at, state) VALUES (?, ?, ?, ?, 'marked') ON CONFLICT (room, idx) DO NOTHING",
@@ -268,6 +276,14 @@ const actions = {
     need(ctx, !JSON.parse(mark.also).includes(player.id), 409, "own_mark", "You said you saw that too");
     need(ctx, mark.state === "marked", 409, "settled", "That square has already been ruled on");
     need(ctx, time - mark.at <= DISPUTE_WINDOW_MS, 409, "too_late", "It is too late to dispute that");
+    need(ctx, room.dispute_limit > 0, 409, "disputes_off", "Disputes are turned off for this game");
+    const [ruled, used] = await Promise.all([
+      sql(ctx, "SELECT 1 FROM disputes WHERE room = ? AND idx = ?", room.code, idx).first(),
+      sql(ctx, "SELECT COUNT(*) AS n FROM disputes WHERE room = ? AND opened_by = ?", room.code, player.id).first(),
+    ]);
+    // One dispute per square, ever: the room's ruling is final.
+    need(ctx, !ruled, 409, "final", "That square has already been disputed, and the ruling is final");
+    need(ctx, used.n < room.dispute_limit, 409, "no_disputes_left", "You have used all your disputes");
     const claimed = await sql(
       ctx,
       "UPDATE marks SET state = 'disputed' WHERE room = ? AND idx = ? AND state = 'marked'",

@@ -6,6 +6,8 @@ import { clean, now, readBody, secureRandom, sql } from "../_lib/core.js";
 import { isMember, visibleList } from "../_lib/lists.js";
 import { requirePlayer } from "../_lib/player.js";
 
+export const MAX_DISPUTES = 20;
+
 /** Checks the settings a host may choose; used at creation and in the lobby. */
 export async function readSettings(ctx, body, player, current = {}) {
   const out = {
@@ -16,11 +18,15 @@ export async function readSettings(ctx, body, player, current = {}) {
     mode: "mode" in body ? body.mode : (current.mode ?? "line"),
     after_bingo:
       "afterBingo" in body ? body.afterBingo : (current.after_bingo ?? "continue"),
+    dispute_limit:
+      "disputeLimit" in body ? Number(body.disputeLimit) : (current.dispute_limit ?? 3),
     list_id: "listId" in body ? body.listId : (current.list_id ?? "builtin-hockey"),
     group_id: "groupId" in body ? body.groupId || null : (current.group_id ?? null),
   };
   if (!isMode(out.mode))
     ctx.error(400, "invalid_request", `Mode must be one of ${Object.keys(MODES).join(", ")}`);
+  if (!Number.isInteger(out.dispute_limit) || out.dispute_limit < 0 || out.dispute_limit > MAX_DISPUTES)
+    ctx.error(400, "invalid_request", `disputeLimit must be a whole number from 0 to ${MAX_DISPUTES}`);
   if (!["end", "continue"].includes(out.after_bingo))
     ctx.error(400, "invalid_request", "afterBingo must be end or continue");
   const list = await visibleList(ctx, String(out.list_id), player);
@@ -39,9 +45,9 @@ export async function POST(ctx) {
     const code = roomCode(secureRandom);
     const made = await sql(
       ctx,
-      `INSERT INTO rooms (code, host, status, title, home, away, logo, list_id, mode, after_bingo, group_id, created)
-       VALUES (?, ?, 'lobby', ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code) DO NOTHING`,
-      code, player.id, s.title, s.home, s.away, s.logo, s.list_id, s.mode, s.after_bingo, s.group_id, time,
+      `INSERT INTO rooms (code, host, status, title, home, away, logo, list_id, mode, after_bingo, dispute_limit, group_id, created)
+       VALUES (?, ?, 'lobby', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code) DO NOTHING`,
+      code, player.id, s.title, s.home, s.away, s.logo, s.list_id, s.mode, s.after_bingo, s.dispute_limit, s.group_id, time,
     ).run();
     if (!made.meta.changes) continue;
     await sql(

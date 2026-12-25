@@ -84,6 +84,7 @@
                       <option value="end">Game over</option>
                     </select>
                   </label>
+                  <label>Disputes each <span class="hint">0 turns them off</span><input name="disputeLimit" type="number" min="0" max="20" step="1" inputmode="numeric" /></label>
                 </div>
               </form>
               <ul class="list" id="summary" hidden></ul>
@@ -100,6 +101,7 @@
                 <div>
                   <div class="place" id="togo"></div>
                   <div class="small muted" id="modeHint"></div>
+                  <div class="small muted" id="disputesLeft"></div>
                 </div>
                 <button id="bingo" class="gold">BINGO</button>
               </div>
