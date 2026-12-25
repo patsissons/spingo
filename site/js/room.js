@@ -260,8 +260,11 @@ function renderLobby() {
 /**
  * Draws a card into `box`, or brings the one already there up to date.
  * Squares are changed in place, so only a newly marked one animates.
+ * The small badge on a dab is the player who spotted it.
  */
-function syncCard(box, card, { mine = false, win = null } = {}) {
+function syncCard(box, card, { owner, mine = false, win = null } = {}) {
+  // Every dab on a card is in its owner's colour, whoever spotted the event.
+  box.style.setProperty("--dab-c", colourOf(owner));
   const key = card.join();
   const fresh = box.dataset.card !== key || box.children.length !== card.length;
   if (fresh) {
@@ -301,17 +304,14 @@ function syncCard(box, card, { mine = false, win = null } = {}) {
     cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${won} ${pop ? "pop" : ""}`;
     cell.setAttribute("aria-pressed", mark ? "true" : "false");
     cell.querySelector(".by")?.remove();
-    if (mark) {
-      cell.style.setProperty("--dab-c", colourOf(mark.by));
-      cell.append(avatar(playerOf(mark.by), "by"));
-    }
+    if (mark) cell.append(avatar(playerOf(mark.by), "by"));
   });
 }
 
 function renderLive() {
   if (S.room.status !== "live" || !me()) return;
   const mine = me();
-  syncCard($("#card"), mine.card, { mine: true });
+  syncCard($("#card"), mine.card, { owner: mine.id, mine: true });
   const p = progress(mine.card, standing(), S.room.mode);
   $("#togo").textContent = mine.place ? `You finished ${ordinal(mine.place)} 🎉` : p.toGo === 0 ? "You have a bingo: call it!" : `${p.toGo} to go`;
   $("#modeHint").textContent = `${MODES[S.room.mode].name}: ${MODES[S.room.mode].blurb.toLowerCase()}`;
@@ -357,18 +357,14 @@ function renderPlayers() {
     .sort((a, b) => (a.p.place ?? 99) - (b.p.place ?? 99) || (a.prog?.toGo ?? 0) - (b.prog?.toGo ?? 0));
   $("#players").replaceChildren(
     ...rows.map(({ p, prog }) => {
-      const by = new Map(S.marks.filter((m) => m.state !== "disputed").map((m) => [m.idx, m.by]));
+      const on = new Set(marked);
       return h(
         "div",
         { class: `player ${p.id === S.me ? "me" : ""}` },
         avatar(p, p.online ? "" : "off"),
         h("span", { class: "name grow" }, p.name, p.id === room.host ? " 👑" : "", p.kind === "guest" ? "" : ""),
         room.status === "lobby" && (p.id === room.host ? h("span", { class: "chip" }, "Host") : h("span", { class: `chip ${p.ready ? "good" : ""}` }, p.ready ? "Ready" : "Not ready")),
-        p.card && h("button", { class: "quiet", title: `See ${p.name}'s card`, onclick: () => showCard(p) }, h("span", { class: "mini" }, p.card.map((idx) => {
-          const dot = h("i", { class: idx === FREE ? "free" : by.has(idx) ? "on" : "" });
-          if (by.has(idx)) dot.style.setProperty("--dab-c", colourOf(by.get(idx)));
-          return dot;
-        }))),
+        p.card && h("button", { class: "quiet", title: `See ${p.name}'s card`, onclick: () => showCard(p) }, h("span", { class: "mini", style: `--dab-c:${colourOf(p.id)}` }, p.card.map((idx) => h("i", { class: idx === FREE ? "free" : on.has(idx) ? "on" : "" })))),
         room.status !== "lobby" && (p.place ? h("span", { class: "chip good" }, ordinal(p.place)) : prog && h("span", { class: "chip" }, `${prog.toGo} to go`)),
         room.status !== "ended" && me() && p.id !== S.me && h("button", { class: "quiet", title: `Poke ${p.name}`, onclick: () => post(`${path}/poke`, { to: p.id }).then(() => toast(`You poked ${p.name}`)).catch(report) }, "👉"),
       );
@@ -384,7 +380,7 @@ function showCard(p) {
     return;
   }
   const box = h("div", { class: "card" });
-  syncCard(box, p.card);
+  syncCard(box, p.card, { owner: p.id });
   modal((close) => [h("h3", null, `${p.name}'s card`), box, actions(h("button", { onclick: close }, "Close"))], { wide: true });
 }
 
@@ -589,7 +585,7 @@ async function renderEnded() {
   const shown = playerOf(resultsFor) ?? me() ?? order[0];
   if (shown?.card) {
     $("#cardTitle").textContent = shown.id === S.me ? "Your card" : `${shown.name}'s card`;
-    syncCard($("#finalCard"), shown.card, { win: shown.place ? findBingo(shown.card, marked, room.mode) : null });
+    syncCard($("#finalCard"), shown.card, { owner: shown.id, win: shown.place ? findBingo(shown.card, marked, room.mode) : null });
   }
 }
 
