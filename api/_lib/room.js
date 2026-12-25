@@ -72,7 +72,8 @@ export async function snapshot(ctx, room, me) {
     sql(
       ctx,
       `SELECT rp.player AS id, p.name, p.picture, p.kind, rp.ready, rp.card,
-              rp.place, rp.bingo_at, rp.cooldown_until, rp.seen, rp.joined
+              rp.place, rp.bingo_at, rp.cooldown_until, rp.seen, rp.joined,
+              rp.reacts, rp.pokes, rp.poked
        FROM room_players rp JOIN players p ON p.id = rp.player
        WHERE rp.room = ? ORDER BY rp.joined`,
       code,
@@ -133,6 +134,7 @@ export async function snapshot(ctx, room, me) {
       bingoAt: p.bingo_at,
       cooldownUntil: p.id === me?.id ? p.cooldown_until : 0,
       online: time - p.seen < ONLINE_MS,
+      fx: { reacts: p.reacts, pokes: p.pokes, poked: p.poked },
     })),
     events: events.results,
     marks: marks.results.map((m) => ({ ...m, also: JSON.parse(m.also) })),

@@ -219,3 +219,14 @@ button.wrap-ok { white-space: normal; text-align: left; border-radius: 16px; }
 @media (max-width: 30rem) { .list li .hide-narrow { display: none; } }
 @media (max-width: 30rem) { .events .ev { grid-template-columns: minmax(0, 1fr) 4.2rem auto; } }
 .cell .txt { font-size: calc(1em * var(--fit, 1)); }
+
+/* End-of-game awards: one card per player. */
+.awards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); }
+.award { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.1rem 0.7rem; align-items: center; padding: 0.7rem 0.8rem; border: 2px solid var(--ink); border-radius: var(--radius); background: color-mix(in srgb, var(--gold) 22%, var(--panel)); box-shadow: 0 3px 0 var(--ink); animation: award 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; animation-delay: calc(var(--i) * 0.12s); }
+.award.mine { background: color-mix(in srgb, var(--gold) 60%, var(--panel)); }
+.award .medal { grid-row: span 3; font-size: 2.4rem; line-height: 1; }
+.award .title { font-weight: 900; font-size: 1.05rem; line-height: 1.15; }
+.award .winner { display: flex; align-items: center; gap: 0.35rem; font-weight: 700; min-width: 0; }
+.award .winner .avatar { width: 1.3rem; height: 1.3rem; font-size: 0.65rem; }
+.award .why { font-size: 0.85rem; color: var(--muted); }
+@keyframes award { from { transform: scale(0.6) rotate(-4deg); opacity: 0; } }

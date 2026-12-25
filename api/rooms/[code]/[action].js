@@ -409,7 +409,7 @@ const actions = {
     need(ctx, REACTIONS.includes(body.emoji), 400, "invalid_request", "Unknown reaction");
     const time = now();
     need(ctx, time - seat.last_fx >= 300, 429, "rate_limited", "Slow down a little");
-    await sql(ctx, "UPDATE room_players SET last_fx = ? WHERE room = ? AND player = ?", time, room.code, player.id).run();
+    await sql(ctx, "UPDATE room_players SET last_fx = ?, reacts = reacts + 1 WHERE room = ? AND player = ?", time, room.code, player.id).run();
     await emit(ctx, room.code, "react", { player: player.id, emoji: body.emoji }, { log: false, at: time });
     return { ok: true };
   },
@@ -420,7 +420,10 @@ const actions = {
     need(ctx, time - seat.last_fx >= 3000, 429, "rate_limited", "Give them a moment");
     const target = await sql(ctx, "SELECT 1 FROM room_players WHERE room = ? AND player = ?", room.code, String(body.to ?? "")).first();
     need(ctx, target && body.to !== player.id, 400, "invalid_request", "Poke someone else in the room");
-    await sql(ctx, "UPDATE room_players SET last_fx = ? WHERE room = ? AND player = ?", time, room.code, player.id).run();
+    await ctx.db.batch([
+      sql(ctx, "UPDATE room_players SET last_fx = ?, pokes = pokes + 1 WHERE room = ? AND player = ?", time, room.code, player.id),
+      sql(ctx, "UPDATE room_players SET poked = poked + 1 WHERE room = ? AND player = ?", room.code, body.to),
+    ]);
     await emit(ctx, room.code, "poke", { from: player.id, to: body.to }, { log: false, at: time });
     return { ok: true };
   },

@@ -3,6 +3,7 @@
 // channel sends in between.
 
 import { $, CATEGORY, actions, api, assignColours, avatar, colourOf, ensurePlayer, getPlayer, h, lgtm, modal, mountWho, ordinal, post, report, toast } from "./app.js";
+import { gameAwards } from "./awards.js";
 import { MAX_SERIES, drawGraph } from "./graph.js";
 import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
 
@@ -559,11 +560,13 @@ function banner(content) {
 // ---------------------------------------------------------------- results
 
 let timeline = null;
+let votes = [];
+let awardsShown = false;
 
 async function renderEnded() {
   const { room } = S;
   if (room.status !== "ended") return;
-  if (!timeline) timeline = (await api(`${path}/timeline`)).timeline;
+  if (!timeline) ({ timeline, votes = [] } = await api(`${path}/timeline`));
   const start = room.started ?? room.created;
   const duration = Math.max((room.ended ?? serverNow()) - start, 1000);
   const stat = new Map(S.players.map((p) => [p.id, { marks: 0, opened: 0, won: 0, wiped: 0, falseCalls: 0, chats: 0 }]));
@@ -593,6 +596,32 @@ async function renderEnded() {
   }
 
   const marked = standing();
+  // Drawn once, so the cards don't replay their entrance on every update.
+  if (!awardsShown) {
+    awardsShown = true;
+    const awards = gameAwards({
+      players: S.players.filter((p) => p.card).map((p) => ({ ...p, toGo: progress(p.card, marked, room.mode).toGo })),
+      timeline,
+      votes,
+      events: S.events,
+      start,
+    });
+    $("#awards").replaceChildren(
+      ...awards.map((award, i) => {
+        const p = playerOf(award.playerId);
+        const node = h(
+          "li",
+          { class: `award ${p.id === S.me ? "mine" : ""}`, dataset: { award: award.id } },
+          h("span", { class: "medal", "aria-hidden": "true" }, award.emoji),
+          h("span", { class: "title" }, award.title),
+          h("span", { class: "winner" }, avatar(p), h("span", { class: "one-line" }, p.name)),
+          h("span", { class: "why" }, award.value),
+        );
+        node.style.setProperty("--i", i);
+        return node;
+      }),
+    );
+  }
   const order = [...S.players].filter((p) => p.card).sort((a, b) => (a.place ?? 99) - (b.place ?? 99) || progress(a.card, marked, room.mode).toGo - progress(b.card, marked, room.mode).toGo);
   const minutes = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
   $("#results").replaceChildren(
