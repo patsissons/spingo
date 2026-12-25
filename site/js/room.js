@@ -260,7 +260,7 @@ function renderLobby() {
 /**
  * Draws a card into `box`, or brings the one already there up to date.
  * Squares are changed in place, so only a newly marked one animates.
- * The small badge on a dab is the player who spotted it.
+ * The pip in the corner of a dab is the colour of the player who spotted it.
  */
 function syncCard(box, card, { owner, mine = false, win = null } = {}) {
   // Every dab on a card is in its owner's colour, whoever spotted the event.
@@ -303,8 +303,12 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
     cell.dataset.look = look;
     cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${won} ${pop ? "pop" : ""}`;
     cell.setAttribute("aria-pressed", mark ? "true" : "false");
-    cell.querySelector(".by")?.remove();
-    if (mark) cell.append(avatar(playerOf(mark.by), "by"));
+    cell.querySelector(".pip")?.remove();
+    if (mark) {
+      const pip = h("span", { class: "pip", title: `Spotted by ${nameOf(mark.by)}` });
+      pip.style.setProperty("--c", colourOf(mark.by));
+      cell.append(pip);
+    }
   });
 }
 
