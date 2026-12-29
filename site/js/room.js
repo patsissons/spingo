@@ -289,7 +289,9 @@ function fitted(text) {
 /**
  * Draws a card into `box`, or brings the one already there up to date.
  * Squares are changed in place, so only a newly marked one animates.
- * The pips in the corner of a dab are the other players who tapped it.
+ * The pips in a square's corner are the other players whose own card has
+ * a dab in that same position: everyone's cards laid over this one. The
+ * ring around a dab is the colour of whoever marked the event first.
  */
 function syncCard(box, card, { owner, mine = false, win = null } = {}) {
   // Every dab on a card is in its owner's colour, whoever spotted the event.
@@ -319,6 +321,8 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
     );
   }
   const marks = new Map(S.marks.map((m) => [m.idx, m]));
+  const on = new Set(standing());
+  const rivals = S.players.filter((p) => p.id !== owner && p.card);
   card.forEach((idx, position) => {
     const cell = box.children[position];
     const won = win?.includes(position) ? "win" : "";
@@ -331,9 +335,9 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
       return;
     }
     const mark = marks.get(idx);
-    // Everyone else who tapped this square. Your own dab already says you did.
-    const others = mark ? [mark.by, ...(mark.also ?? [])].filter((playerId) => playerId !== S.me) : [];
-    const look = mark ? `${others.join()}|${mark.state}|${mark.pending ? "p" : ""}${mark.held ? "h" : ""}|${won}` : `|${won}`;
+    // Everyone else with a dab in this position on their own card.
+    const others = rivals.filter((p) => on.has(p.card[position])).map((p) => p.id);
+    const look = `${others.join()}|${mark ? `${mark.by}|${mark.state}|${mark.pending ? "p" : ""}${mark.held ? "h" : ""}` : ""}|${won}`;
     if (cell.dataset.look === look) return;
     const wasMarked = cell.classList.contains("marked");
     // Keep the stamp going when the server confirms a mark made here.
@@ -341,10 +345,12 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
     cell.dataset.look = look;
     cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${mark?.held ? "held" : ""} ${won} ${pop ? "pop" : ""}`;
     cell.setAttribute("aria-pressed", mark ? "true" : "false");
+    if (mark) cell.style.setProperty("--by-c", colourOf(mark.by));
+    else cell.style.removeProperty("--by-c");
     cell.querySelector(".pips")?.remove();
     if (others.length) {
       cell.append(
-        h("span", { class: "pips", title: `Spotted by ${others.map(nameOf).join(", ")}` }, others.map((playerId) => {
+        h("span", { class: "pips", title: `Dabbed here on their card: ${others.map(nameOf).join(", ")}` }, others.map((playerId) => {
           const pip = h("span", { class: "pip" });
           pip.style.setProperty("--c", colourOf(playerId));
           return pip;
