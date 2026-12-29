@@ -84,7 +84,9 @@ async function open(listId) {
 
 $("#new").addEventListener("click", () => ensurePlayer().then(() => open(null)).catch(report));
 $("#back").addEventListener("click", () => showLists().catch(report));
-$("#add").addEventListener("click", () => { const node = row(); $("#events").append(node); node.querySelector("input").focus(); count(); });
+// The same button sits above and below the events.
+for (const button of [$("#add"), $("#addBottom")])
+  button.addEventListener("click", () => { const node = row(); $("#events").append(node); node.querySelector("input").focus(); count(); });
 $("#events").addEventListener("input", count);
 form.visibility.addEventListener("change", () => ($("#groupPick").hidden = form.visibility.value !== "group"));
 
