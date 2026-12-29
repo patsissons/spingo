@@ -443,7 +443,8 @@ function renderPlayers() {
       const on = new Set(marked);
       return h(
         "div",
-        { class: `player ${p.id === S.me ? "me" : ""}` },
+        // The band down the left is this player's pip and dab colour.
+        { class: `player ${p.id === S.me ? "me" : ""}`, style: `--c:${colourOf(p.id)}`, title: `${p.name}'s colour` },
         avatar(p, p.online ? "" : "off"),
         h("span", { class: "name grow" }, p.name, p.id === room.host ? " 👑" : "", p.kind === "guest" ? "" : ""),
         room.status === "lobby" && (p.id === room.host ? h("span", { class: "chip" }, "Host") : h("span", { class: `chip ${p.ready ? "good" : ""}` }, p.ready ? "Ready" : "Not ready")),

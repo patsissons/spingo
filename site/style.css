@@ -254,6 +254,8 @@ button.wrap-ok { white-space: normal; text-align: left; border-radius: 16px; }
 .evrow .by { flex: none; font-weight: 400; }
 
 .player .poke.gap { visibility: hidden; }
+/* Each player's pip colour, as a band down the left of their row. */
+.player { border-left: 0.45rem solid var(--c, var(--line)); }
 .chatlog .msg { overflow-wrap: anywhere; }
 .chatlog a { text-decoration: underline; text-decoration-color: var(--dab); text-underline-offset: 2px; }
 .mini { transition: transform 0.12s; }
