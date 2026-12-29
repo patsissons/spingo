@@ -51,6 +51,11 @@ async function fillRooms() {
   if (!(await getPlayer())) return;
   const { rooms } = await api("/rooms");
   $("#recent").hidden = rooms.length === 0;
+  // Every row's time gets the width of the widest it could show: three
+  // digits of the longest unit, measured in the list's own font.
+  const probe = h("span", { class: "small muted when", style: "position:absolute;visibility:hidden;width:auto" }, "888 months ago");
+  $("#rooms").append(probe);
+  $("#rooms").style.setProperty("--when", `${Math.ceil(probe.getBoundingClientRect().width)}px`);
   $("#rooms").replaceChildren(
     ...rooms.slice(0, 12).map((r) =>
       h(
@@ -60,7 +65,7 @@ async function fillRooms() {
         r.place && h("span", { class: "chip good" }, ordinal(r.place)),
         h("span", { class: `chip ${r.status === "live" ? "live" : ""}` }, r.status === "lobby" ? "Lobby" : r.status === "live" ? "Live" : "Finished"),
         // When it was played, or made if it has not started. Hover for the date, in this device's timezone.
-        h("span", { class: "small muted", title: new Date(r.started ?? r.created).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) }, ago(r.started ?? r.created)),
+        h("span", { class: "small muted when", title: new Date(r.started ?? r.created).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) }, ago(r.started ?? r.created)),
       ),
     ),
   );

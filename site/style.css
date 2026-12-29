@@ -305,3 +305,6 @@ button.toggle:disabled[aria-pressed="true"] { opacity: 1; cursor: default; }
 .check { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.7rem; border: 2px solid var(--line); border-radius: 999px; cursor: pointer; }
 .check:has(:checked) { border-color: var(--ink); }
 input[type="checkbox"] { width: 1.05rem; height: 1.05rem; padding: 0; flex: none; accent-color: var(--dab); }
+
+/* How long ago, in a column of one width so the rows line up. */
+.list li .when { width: var(--when, 6.5rem); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
