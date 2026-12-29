@@ -4,6 +4,7 @@
 import { sql } from "./_lib/core.js";
 import { isMember } from "./_lib/lists.js";
 import { currentPlayer } from "./_lib/player.js";
+import { endIdleRooms } from "./_lib/room.js";
 
 export async function GET(ctx) {
   const groupId = ctx.url.searchParams.get("group");
@@ -12,6 +13,7 @@ export async function GET(ctx) {
     if (!player || !(await isMember(ctx, groupId, player)))
       ctx.error(404, "not_found", "No such group");
   }
+  await endIdleRooms(ctx);
   const rows = await sql(
     ctx,
     `SELECT rp.player AS id, p.name, p.picture,

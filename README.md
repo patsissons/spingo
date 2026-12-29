@@ -7,7 +7,8 @@ Everyone in a room gets the same 24 events, drawn from an event list, on
 their own shuffled 5x5 card with a free centre. When something happens,
 anyone marks it and it is marked for the whole room. Anyone else can dispute
 a mark: the room votes, and a tie is a coin flip. The first to complete the
-room's pattern and press BINGO wins.
+room's pattern and press BINGO wins. The host can end a game at any time,
+and a game nobody has marked a square in for 24 hours ends by itself.
 
 ## Layout
 

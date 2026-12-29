@@ -13,6 +13,8 @@ export const VOTE_MS = 30_000;
 export const SETTLE_MS = 20_000;
 export const FALSE_CALL_MS = 30_000;
 export const MAX_PLAYERS = 40;
+/** A live game nobody has dabbed in for this long is over. */
+export const IDLE_MS = 24 * 60 * 60 * 1000;
 
 /** Where a room's picture is served, or null. The version busts caches. */
 export const imagePath = (room) =>
@@ -24,7 +26,35 @@ export async function loadRoom(ctx, rawCode = ctx.params.code) {
     ? await sql(ctx, "SELECT * FROM rooms WHERE code = ?", code).first()
     : null;
   if (!room) ctx.error(404, "not_found", "No room with that code");
+  // A game that started less than a day ago cannot have gone idle yet.
+  if (room.status === "live" && room.started < now() - IDLE_MS && (await endIdleRooms(ctx, code)))
+    return sql(ctx, "SELECT * FROM rooms WHERE code = ?", code).first();
   return room;
+}
+
+// When a live room last saw a dab: a mark or an "I saw it too", else its start.
+const LAST_DAB = `COALESCE(
+  (SELECT MAX(t.at) FROM timeline t WHERE t.room = rooms.code AND t.type IN ('mark', 'also')),
+  rooms.started)`;
+
+/**
+ * Ends live games with no dab for IDLE_MS: this room, or every room.
+ * Nothing on the server runs on a timer, so this runs when a room is
+ * loaded and before rooms or scores are listed. A game ends at its last
+ * dab, not at the moment someone happened to look. Returns how many ended.
+ */
+export async function endIdleRooms(ctx, code = null) {
+  const done = await sql(
+    ctx,
+    `UPDATE rooms SET status = 'ended', ended = ${LAST_DAB}
+     WHERE status = 'live' AND (?1 IS NULL OR code = ?1) AND ${LAST_DAB} < ?2
+     RETURNING code, ended`,
+    code,
+    now() - IDLE_MS,
+  ).all();
+  for (const room of done.results)
+    await emit(ctx, room.code, "end", { reason: "idle" }, { at: room.ended });
+  return done.results.length;
 }
 
 export async function loadSeat(ctx, room, player) {

@@ -189,7 +189,7 @@ function onEvent(type, data) {
       reload();
       break;
     case "end":
-      say("Game over");
+      say(data.reason === "idle" ? "Game over: nobody marked a square for a day" : "Game over");
       reload();
       break;
     default:

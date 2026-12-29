@@ -5,6 +5,7 @@ import { MODES, isMode, roomCode } from "../../site/js/rules.js";
 import { clean, now, readBody, secureRandom, sql } from "../_lib/core.js";
 import { isMember, visibleList } from "../_lib/lists.js";
 import { requirePlayer } from "../_lib/player.js";
+import { endIdleRooms } from "../_lib/room.js";
 
 export const MAX_DISPUTES = 20;
 
@@ -62,6 +63,7 @@ export async function POST(ctx) {
 
 export async function GET(ctx) {
   const player = await requirePlayer(ctx);
+  await endIdleRooms(ctx);
   const rooms = await sql(
     ctx,
     `SELECT r.code, r.status, r.title, r.home, r.away, r.mode, r.created, r.started, r.ended,
