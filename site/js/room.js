@@ -9,7 +9,10 @@ import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
 import { linkParts } from "./text.js";
 
 const REACTIONS = ["🔥", "😂", "😱", "👏", "🙄", "💀", "🎉", "🍺"];
-const code = normaliseCode(new URLSearchParams(location.search).get("c"));
+// A room lives at /room/CODE. Older links are /room?c=CODE: they still
+// work, and the address bar is corrected to the path form.
+const code = normaliseCode(location.pathname.match(/^\/room\/([^/]+)/)?.[1] ?? new URLSearchParams(location.search).get("c"));
+if (code && location.pathname !== `/room/${code}`) history.replaceState(null, "", `/room/${code}`);
 const path = `/rooms/${code}`;
 
 let S = null; // the latest snapshot

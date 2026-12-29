@@ -7,7 +7,7 @@ $("#join").addEventListener("submit", (event) => {
   event.preventDefault();
   const code = normaliseCode(event.target.code.value);
   if (!code) return void toast("Room codes are 4 letters or numbers");
-  location.href = `/room?c=${code}`;
+  location.href = `/room/${code}`;
 });
 
 const create = $("#create");
@@ -40,7 +40,7 @@ create.addEventListener("submit", async (event) => {
       afterBingo: create.afterBingo.value,
       groupId: create.groupId.value,
     });
-    location.href = `/room?c=${code}`;
+    location.href = `/room/${code}`;
   } catch (err) {
     report(err);
   }
@@ -55,7 +55,7 @@ async function fillRooms() {
       h(
         "li",
         null,
-        h("a", { class: "grow", href: `/room?c=${r.code}` }, r.title || `Room ${r.code}`),
+        h("a", { class: "grow", href: `/room/${r.code}` }, r.title || `Room ${r.code}`),
         r.place && h("span", { class: "chip good" }, ordinal(r.place)),
         h("span", { class: `chip ${r.status === "live" ? "live" : ""}` }, r.status === "lobby" ? "Lobby" : r.status === "live" ? "Live" : "Finished"),
         h("span", { class: "small muted" }, ago(r.created)),

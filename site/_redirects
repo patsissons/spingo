@@ -1,0 +1,3 @@
+# /room/CODE shows the room page, which reads the code from the path.
+/room/:code /room 200
+/room/:code/ /room 200

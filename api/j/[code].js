@@ -112,6 +112,6 @@ export async function GET(ctx) {
     image: picture
       ? { url: origin + picture, type: room.image_type, width: 800, height: 800, alt: `The picture for ${name}` }
       : fallback,
-    target: `/room?c=${room.code}`,
+    target: `/room/${room.code}`,
   });
 }
