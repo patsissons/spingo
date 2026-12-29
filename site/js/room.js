@@ -6,6 +6,7 @@ import { $, CATEGORY, actions, api, assignColours, avatar, colourOf, ensurePlaye
 import { gameAwards, gameFacts } from "./awards.js";
 import { MAX_SERIES, drawGraph } from "./graph.js";
 import { FREE, MODES, findBingo, normaliseCode, progress } from "./rules.js";
+import { linkParts } from "./text.js";
 
 const REACTIONS = ["🔥", "😂", "😱", "👏", "🙄", "💀", "🎉", "🍺"];
 const code = normaliseCode(new URLSearchParams(location.search).get("c"));
@@ -21,6 +22,11 @@ let retryBingo = 0;
 // Moves shown at once, before the server answers: idx -> the mark, or idx.
 const marking = new Map();
 const unmarking = new Set();
+// A fresh dab waits here before the room hears of it, so a slip of the
+// finger can be taken back without a word: idx -> { mark, timer, closeToast }.
+const HOLD_MS = 3000;
+const held = new Map();
+let refreshEvents = null; // redraws the "All events" dialog while it is open
 
 const serverNow = () => Date.now() + skew;
 const playerOf = (playerId) => S.players.find((p) => p.id === playerId);
@@ -296,12 +302,19 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
       ...card.map((idx) => {
         if (idx === FREE) return h("div", { class: "cell free" });
         const event = S.events[idx];
-        return h(
+        const zoom = () => showSquare(idx);
+        const cell = h(
           "button",
-          { class: "cell", disabled: !mine, onclick: mine ? () => tapCell(idx) : null },
+          { class: "cell" },
           h("span", { class: "cat", title: CATEGORY[event.category]?.label }, CATEGORY[event.category]?.icon ?? ""),
           fitted(event.text),
+          mine && h("span", { class: "zoom", title: "Read it in full", onclick: (e) => { e.stopPropagation(); zoom(); } }, "⤢"),
         );
+        // On your own card a tap dabs and a hold zooms; on anyone else's
+        // card there is nothing to dab, so a tap zooms.
+        cell.addEventListener("click", mine ? () => tapCell(idx) : zoom);
+        onHold(cell, zoom);
+        return cell;
       }),
     );
   }
@@ -320,13 +333,13 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
     const mark = marks.get(idx);
     // Everyone else who tapped this square. Your own dab already says you did.
     const others = mark ? [mark.by, ...(mark.also ?? [])].filter((playerId) => playerId !== S.me) : [];
-    const look = mark ? `${others.join()}|${mark.state}|${mark.pending ? "p" : ""}|${won}` : `|${won}`;
+    const look = mark ? `${others.join()}|${mark.state}|${mark.pending ? "p" : ""}${mark.held ? "h" : ""}|${won}` : `|${won}`;
     if (cell.dataset.look === look) return;
     const wasMarked = cell.classList.contains("marked");
     // Keep the stamp going when the server confirms a mark made here.
     const pop = mark && !fresh && (!wasMarked || cell.classList.contains("pop"));
     cell.dataset.look = look;
-    cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${won} ${pop ? "pop" : ""}`;
+    cell.className = `cell ${mark ? `marked ${mark.state}` : ""} ${mark?.pending ? "pending" : ""} ${mark?.held ? "held" : ""} ${won} ${pop ? "pop" : ""}`;
     cell.setAttribute("aria-pressed", mark ? "true" : "false");
     cell.querySelector(".pips")?.remove();
     if (others.length) {
@@ -341,6 +354,40 @@ function syncCard(box, card, { owner, mine = false, win = null } = {}) {
   });
 }
 
+/**
+ * Runs `run` when `node` is pressed and held, or right-clicked. The click
+ * that ends a long press is swallowed, wherever it lands.
+ */
+function onHold(node, run) {
+  let timer = 0;
+  let fired = false;
+  let x = 0;
+  let y = 0;
+  const clear = () => clearTimeout(timer);
+  node.addEventListener("pointerdown", (event) => {
+    fired = false;
+    clear();
+    if (event.button) return;
+    x = event.clientX;
+    y = event.clientY;
+    timer = setTimeout(() => {
+      fired = true;
+      const swallow = (click) => { click.stopPropagation(); click.preventDefault(); };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      window.addEventListener("pointerdown", () => window.removeEventListener("click", swallow, true), { capture: true, once: true });
+      navigator.vibrate?.(15);
+      run();
+    }, 450);
+  });
+  node.addEventListener("pointermove", (event) => { if (Math.hypot(event.clientX - x, event.clientY - y) > 10) clear(); });
+  for (const type of ["pointerup", "pointerleave", "pointercancel"]) node.addEventListener(type, clear);
+  node.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    clear();
+    if (!fired) run();
+  });
+}
+
 function renderLive() {
   if (S.room.status !== "live" || !me()) return;
   const mine = me();
@@ -352,6 +399,7 @@ function renderLive() {
   $("#disputesLeft").textContent = S.room.disputeLimit === 0 ? "Disputes are off" : `${left === 1 ? "1 dispute" : `${left} disputes`} left`;
   $("#end").hidden = !isHost();
   renderDisputes();
+  refreshEvents?.();
   tick();
 }
 
@@ -401,7 +449,10 @@ function renderPlayers() {
         room.status === "lobby" && (p.id === room.host ? h("span", { class: "chip" }, "Host") : h("span", { class: `chip ${p.ready ? "good" : ""}` }, p.ready ? "Ready" : "Not ready")),
         p.card && h("button", { class: "quiet", title: `See ${p.name}'s card`, onclick: () => showCard(p) }, h("span", { class: "mini", style: `--dab-c:${colourOf(p.id)}` }, p.card.map((idx) => h("i", { class: idx === FREE ? "free" : on.has(idx) ? "on" : "" })))),
         room.status !== "lobby" && (p.place ? h("span", { class: "chip good" }, ordinal(p.place)) : prog && h("span", { class: "chip" }, `${prog.toGo} to go`)),
-        room.status !== "ended" && me() && p.id !== S.me && h("button", { class: "quiet", title: `Poke ${p.name}`, onclick: () => post(`${path}/poke`, { to: p.id }).then(() => toast(`You poked ${p.name}`)).catch(report) }, "👉"),
+        // Your own row keeps the poke column's space, so every row lines up.
+        room.status !== "ended" && me() && (p.id === S.me
+          ? h("button", { class: "quiet poke gap", disabled: true, tabIndex: -1, "aria-hidden": "true" }, "👉")
+          : h("button", { class: "quiet poke", title: `Poke ${p.name}`, onclick: () => post(`${path}/poke`, { to: p.id }).then(() => toast(`You poked ${p.name}`)).catch(report) }, "👉")),
       );
     }),
   );
@@ -423,30 +474,63 @@ function showCard(p) {
 
 const disputesLeft = () => Math.max(0, S.room.disputeLimit - (me()?.disputesUsed ?? 0));
 
-/** Shows the mark straight away, then tells the server. */
+/**
+ * Shows the dab straight away but keeps it on this device for a moment.
+ * Undo, or a second tap, in that time takes it back with nothing sent.
+ */
 function markNow(idx) {
-  const mark = { idx, by: S.me, at: serverNow(), state: "marked", also: [], pending: true };
+  if (held.has(idx) || S.marks.some((m) => m.idx === idx)) return;
+  const mark = { idx, by: S.me, at: serverNow(), state: "marked", also: [], pending: true, held: true };
   marking.set(idx, mark);
   S.marks.push(mark);
+  const closeToast = toast(`Marked “${eventText(idx)}”`, { label: "Undo", ms: HOLD_MS, run: () => cancelHold(idx) });
+  held.set(idx, { mark, closeToast, timer: setTimeout(() => commitHold(idx), HOLD_MS) });
   renderLive();
   renderPlayers();
-  const sent = post(`${path}/mark`, { idx }).then(
-    (result) => {
-      // Someone else marked it a moment earlier: it's their mark, with us added.
-      if (result.also) reload();
-      return !result.also;
-    },
-    (err) => {
-      S.marks = S.marks.filter((m) => m !== mark);
-      renderLive();
-      renderPlayers();
-      report(err);
-      return false;
-    },
-  );
-  sent.finally(() => marking.delete(idx));
-  toast(`Marked “${eventText(idx)}”`, { label: "Undo", ms: S.rules.undoMs - 500, run: async () => { if (await sent) unmarkNow(idx); } });
 }
+
+/** Takes back a dab the room has not heard of yet. */
+function cancelHold(idx) {
+  const hold = held.get(idx);
+  if (!hold) return;
+  clearTimeout(hold.timer);
+  held.delete(idx);
+  marking.delete(idx);
+  hold.closeToast();
+  S.marks = S.marks.filter((m) => m !== hold.mark);
+  renderLive();
+  renderPlayers();
+}
+
+/** Tells the server about a held dab. Resolves once it has answered. */
+function commitHold(idx) {
+  const hold = held.get(idx);
+  if (!hold) return Promise.resolve();
+  clearTimeout(hold.timer);
+  held.delete(idx);
+  hold.closeToast();
+  const { mark } = hold;
+  mark.held = false;
+  renderLive();
+  return post(`${path}/mark`, { idx })
+    .then(
+      (result) => {
+        // Someone else marked it a moment earlier: it's their mark, with us added.
+        if (result.also) return void reload();
+        mark.pending = false;
+        renderLive();
+      },
+      (err) => {
+        S.marks = S.marks.filter((m) => m !== mark);
+        renderLive();
+        renderPlayers();
+        report(err);
+      },
+    )
+    .finally(() => marking.delete(idx));
+}
+
+const flushHolds = () => Promise.all([...held.keys()].map(commitHold));
 
 function unmarkNow(idx) {
   unmarking.add(idx);
@@ -459,9 +543,40 @@ function unmarkNow(idx) {
 }
 
 function tapCell(idx) {
+  if (held.has(idx)) return void cancelHold(idx);
   const mark = S.marks.find((m) => m.idx === idx);
   if (!mark) return void markNow(idx);
   if (mark.pending) return;
+  showSquare(idx);
+}
+
+/** A square in a big box: its whole text, who marked it, and what you can do. */
+function showSquare(idx) {
+  const event = S.events[idx];
+  if (!event) return;
+  const kind = CATEGORY[event.category];
+  const head = [kind && h("p", { class: "small muted" }, `${kind.icon} ${kind.label}`), h("h3", { class: "bigtext" }, event.text)];
+  const playing = S.room.status === "live" && Boolean(me());
+  const mark = S.marks.find((m) => m.idx === idx);
+  if (held.has(idx)) {
+    return void modal((close) => [
+      ...head,
+      h("p", { class: "muted" }, "You just marked this. The room hasn't been told yet."),
+      actions(h("button", { class: "primary", onclick: close }, "OK"), h("button", { onclick: () => { close(); cancelHold(idx); } }, "Undo my mark")),
+    ]);
+  }
+  if (!mark) {
+    return void modal((close) => [
+      ...head,
+      h("p", { class: "muted" }, S.room.status === "ended" ? "Nobody marked this." : "Not marked yet."),
+      playing
+        ? actions(h("button", { class: "primary", onclick: () => { close(); markNow(idx); } }, "Mark it"), h("button", { onclick: close }, "Cancel"))
+        : actions(h("button", { class: "primary", onclick: close }, "OK")),
+    ]);
+  }
+  if (!playing || mark.pending) {
+    return void modal((close) => [...head, h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}.`), actions(h("button", { class: "primary", onclick: close }, "OK"))]);
+  }
   const age = serverNow() - mark.at;
   const canUndo = mark.by === S.me && mark.state === "marked" && age < S.rules.undoMs;
   const sawIt = mark.by === S.me || mark.also.includes(S.me);
@@ -477,7 +592,7 @@ function tapCell(idx) {
         ? h("button", { class: "primary", onclick: act("dispute") }, "Dispute it")
         : h("button", { class: "primary", onclick: close }, "OK");
     return [
-      h("h3", null, eventText(idx)),
+      ...head,
       h("p", { class: "muted" }, `Marked by ${nameOf(mark.by)}. `, mark.state === "disputed" ? "Being voted on now." : mark.state === "upheld" ? (ruled ? "The room ruled that it stands, and that's final." : "Locked in by a bingo.") : canDispute ? `Dispute it if it didn't happen: the room votes, and the ruling is final. You have ${left === 1 ? "1 dispute" : `${left} disputes`} left.` : sawIt ? "" : ruled ? "The room already ruled on this square, and that's final." : S.room.disputeLimit === 0 ? "Disputes are off for this game." : open ? "You've used all your disputes." : "Too late to dispute."),
       actions(
         main,
@@ -488,9 +603,42 @@ function tapCell(idx) {
   });
 }
 
+/** The game's 24 events in one list, by kind, with the marked ones dabbed. */
+function showEvents() {
+  const note = h("p", { class: "small muted" });
+  const box = h("div", { class: "readlist" });
+  refreshEvents = () => {
+    const marks = new Map(S.marks.map((m) => [m.idx, m]));
+    note.textContent = `${marks.size} of ${S.events.length} marked. Tap one to see it up close.`;
+    box.replaceChildren(
+      ...Object.entries(CATEGORY)
+        .map(([key, c]) => ({ c, events: S.events.filter((e) => e.category === key) }))
+        .filter((g) => g.events.length)
+        .map((g) =>
+          h("div", null, h("h3", null, `${g.c.icon} ${g.c.label} (${g.events.length})`), h("div", { class: "evlist" }, g.events.map((e) => {
+            const mark = marks.get(e.idx);
+            const row = h(
+              "button",
+              { class: `evrow ${mark ? `on ${mark.state}` : ""}`, onclick: () => showSquare(e.idx) },
+              h("span", { class: "dot" }),
+              h("span", { class: "grow" }, e.text),
+              mark && h("span", { class: "small muted by" }, mark.state === "disputed" ? "disputed" : nameOf(mark.by)),
+            );
+            if (mark) row.style.setProperty("--c", colourOf(mark.by));
+            return row;
+          }))),
+        ),
+    );
+  };
+  refreshEvents();
+  modal((close) => [h("h3", null, "All events"), note, box, actions(h("button", { onclick: close }, "Close"))], { wide: true, onClose: () => { refreshEvents = null; } });
+}
+
 async function callBingo() {
   clearTimeout(retryBingo);
   try {
+    // A square dabbed a moment ago has to reach the server before the call.
+    await flushHolds();
     const result = await post(`${path}/bingo`);
     if (result.status === "false") {
       me().cooldownUntil = result.cooldownUntil;
@@ -535,7 +683,8 @@ function addChat({ id, player, text }) {
   if (chatSeen.has(id)) return;
   chatSeen.add(id);
   const p = playerOf(player);
-  line(h("div", { class: "msg" }, h("b", null, p?.name ?? "Someone"), text));
+  const body = linkParts(text).map((part) => (part.url ? h("a", { href: part.url, target: "_blank", rel: "noopener noreferrer" }, part.url) : part.text));
+  line(h("div", { class: "msg" }, h("b", null, p?.name ?? "Someone"), body));
 }
 
 function say(text) {
@@ -727,6 +876,15 @@ $("#settings").addEventListener("submit", (event) => event.preventDefault());
 $("#ready").addEventListener("click", () => post(`${path}/ready`, { ready: !me().ready }).catch(report));
 $("#start").addEventListener("click", () => post(`${path}/start`).catch(report));
 $("#bingo").addEventListener("click", callBingo);
+$("#allEvents").addEventListener("click", showEvents);
+// Leaving the page with a dab still held: send it on the way out.
+window.addEventListener("pagehide", () => {
+  for (const [idx, hold] of held) {
+    clearTimeout(hold.timer);
+    fetch(`/api${path}/mark`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ idx }) }).catch(() => {});
+  }
+  held.clear();
+});
 $("#end").addEventListener("click", () => { if (confirm("End the game for everyone?")) post(`${path}/end`).catch(report); });
 $("#reactions").append(...REACTIONS.map((emoji) => h("button", { type: "button", title: `React ${emoji}`, onclick: () => { burst(emoji, 1); post(`${path}/react`, { emoji }).catch(() => {}); } }, emoji)));
 $("#chat").addEventListener("submit", async (event) => {

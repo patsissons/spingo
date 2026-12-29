@@ -68,7 +68,7 @@ button, .btn {
   font: inherit; font-weight: 700; color: var(--ink); background: var(--panel);
   border: 2px solid var(--ink); border-radius: 999px; padding: 0.5rem 1rem;
   cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem;
-  box-shadow: 0 3px 0 var(--ink); transition: transform 0.06s, box-shadow 0.06s;
+  box-shadow: 0 3px 0 var(--ink); transition: transform 0.08s, box-shadow 0.08s, filter 0.12s, background-color 0.12s, border-color 0.12s;
 }
 button:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -157,7 +157,7 @@ label .hint { font-weight: 400; color: var(--muted); }
 .reactions button:active { transform: scale(1.25); }
 .reactions button { font-size: 1.25rem; padding: 0.2rem 0.5rem; border-color: var(--line); box-shadow: none; }
 .chat { display: grid; gap: 0.5rem; }
-.chatlog { height: 15rem; overflow-y: auto; display: grid; align-content: start; gap: 0.3rem; padding-right: 0.25rem; overscroll-behavior: contain; }
+.chatlog { height: 15rem; overflow-y: auto; display: grid; align-content: start; gap: 0.3rem; padding-right: 0.25rem; }
 .chatlog .msg b { margin-right: 0.35rem; }
 .chatlog .sys { color: var(--muted); font-size: 0.85rem; font-style: italic; }
 .chat form { display: flex; gap: 0.4rem; }
@@ -195,7 +195,7 @@ table { border-collapse: collapse; width: 100%; }
 /* List editor */
 .events { display: grid; gap: 0.35rem; }
 .events .ev { display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem auto; gap: 0.35rem; }
-@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01s !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01s !important; transition-duration: 0.01s !important; } }
 
 /* Text that must stay on one line. */
 button, .btn, .chip, .logo, .top nav a, h2, th, .code, select, .place { white-space: nowrap; }
@@ -235,3 +235,46 @@ button.wrap-ok { white-space: normal; text-align: left; border-radius: 16px; }
 .award .winner .avatar { width: 1.3rem; height: 1.3rem; font-size: 0.65rem; }
 .award .why { font-size: 0.85rem; color: var(--ink); opacity: 0.8; }
 @keyframes award { from { transform: scale(0.6) rotate(-4deg); opacity: 0; } }
+
+/* A square you can hold to read: no text selection or callout on the way. */
+.cell { touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cell .zoom { position: absolute; top: 2px; right: 2px; z-index: 2; width: 1.6em; height: 1.6em; display: none; place-items: center; border-radius: 6px; font-size: 0.85em; line-height: 1; background: color-mix(in srgb, var(--line) 80%, transparent); }
+/* A dab the room has not heard of yet: the ring drains while it can be taken back. */
+.cell.held { cursor: pointer; animation: hold 3s linear both; }
+@keyframes hold { from { box-shadow: inset 0 0 0 0.45em var(--dab-c, var(--dab)); } to { box-shadow: inset 0 0 0 0 var(--dab-c, var(--dab)); } }
+.bigtext { font-size: clamp(1.4rem, 6vw, 1.9rem); line-height: 1.2; overflow-wrap: anywhere; }
+
+/* The game's events as a list. */
+.evlist { display: grid; gap: 0.3rem; margin-top: 0.4rem; }
+.evrow { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; font-weight: 600; border-color: var(--line); border-radius: 10px; box-shadow: none; padding: 0.4rem 0.6rem; }
+.evrow .dot { flex: none; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 2px solid var(--line); }
+.evrow.on .dot { background: var(--c); border-color: var(--c); }
+.evrow.on { background: color-mix(in srgb, var(--c) 12%, var(--panel)); }
+.evrow.disputed { background: repeating-linear-gradient(45deg, var(--panel) 0 8px, color-mix(in srgb, var(--gold) 45%, var(--panel)) 8px 16px); }
+.evrow .by { flex: none; font-weight: 400; }
+
+.player .poke.gap { visibility: hidden; }
+.chatlog .msg { overflow-wrap: anywhere; }
+.chatlog a { text-decoration: underline; text-decoration-color: var(--dab); text-underline-offset: 2px; }
+.mini { transition: transform 0.12s; }
+.award { transition: transform 0.12s; }
+
+/* Hover, only where there is a pointer that hovers. */
+button.cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-130%); background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--gold) 55%, transparent) 50%, transparent 70%); }
+@keyframes shimmer { to { transform: translateX(130%); } }
+@keyframes nudge { 50% { transform: translateX(5px); } }
+@media (hover: hover) {
+  :is(button, .btn):hover:where(:not(:disabled, :active, .cell, .quiet)) { transform: translateY(-1px); filter: brightness(1.08); }
+  .evrow:hover:not(:active) { border-color: var(--ink); }
+  button.quiet:hover:not(:disabled) { background: color-mix(in srgb, var(--line) 45%, transparent); }
+  #bingo:hover:not(:disabled, :active) { transform: translateY(-1px) scale(1.04); box-shadow: 0 3px 0 var(--ink), 0 0 0 5px color-mix(in srgb, var(--gold) 45%, transparent); }
+  button.cell:hover:not(:active) { filter: brightness(1.04); }
+  button.cell:hover::before { animation: shimmer 0.55s ease-out; }
+  .cell:hover .zoom, .cell:focus-visible .zoom { display: grid; }
+  .cell .zoom:hover { background: var(--gold); color: #1b1d23; }
+  .player button:hover .mini { transform: scale(1.3); }
+  .player .poke:hover { animation: nudge 0.35s ease-in-out; }
+  .reactions button:hover:not(:active) { transform: scale(1.18) rotate(-8deg); border-color: var(--ink); filter: none; }
+  .chatlog a:hover { color: var(--dab); }
+  .award:hover { transform: translateY(-2px); }
+}

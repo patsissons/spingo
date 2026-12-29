@@ -75,6 +75,7 @@ async function open(listId) {
   $("#groupPick").hidden = form.visibility.value !== "group";
   $("#events").replaceChildren(...(readOnly ? [] : list.events.map((e) => row(e))));
   $("#remove").hidden = !listId;
+  $("#duplicate").hidden = !listId;
   viewed = list;
   count();
   $("#browse").hidden = true;
@@ -146,19 +147,21 @@ $("#remove").addEventListener("click", async () => {
   }
 });
 
-$("#copy").addEventListener("click", async () => {
-  try {
-    await ensurePlayer();
-    const { events, name: original, sport } = viewed;
-    const name = `${original} (copy)`.slice(0, 60);
-    await open(null);
-    form.name.value = name;
-    form.sport.value = sport;
-    $("#events").replaceChildren(...events.map((e) => row(e)));
-    count();
-  } catch (err) {
-    report(err);
-  }
-});
+/** Opens a new, unsaved list that starts as a copy of another. */
+async function startCopy({ name, sport, events }) {
+  await ensurePlayer();
+  await open(null);
+  form.name.value = `${name} (copy)`.slice(0, 60);
+  form.sport.value = sport;
+  $("#events").replaceChildren(...events.map((e) => row(e)));
+  count();
+}
+
+$("#copy").addEventListener("click", () => startCopy(viewed).catch(report));
+// Your own list: copy it as it stands in the editor, saved or not.
+$("#duplicate").addEventListener("click", () =>
+  startCopy({ name: form.name.value.trim() || viewed.name, sport: form.sport.value, events: readEvents() })
+    .then(() => { toast("This is a copy. Save it to keep it."); form.name.select(); })
+    .catch(report));
 
 showLists().catch(report);
