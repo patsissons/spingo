@@ -4,7 +4,7 @@
 import { now, readBody, sql } from "../_lib/core.js";
 import { visibleList } from "../_lib/lists.js";
 import { currentPlayer, requirePlayer } from "../_lib/player.js";
-import { eventRows, readList } from "./index.js";
+import { eventRows, groupRows, readList } from "./index.js";
 
 async function owned(ctx) {
   const player = await requirePlayer(ctx);
@@ -18,17 +18,25 @@ export async function GET(ctx) {
   const player = await currentPlayer(ctx);
   const list = await visibleList(ctx, ctx.params.id, player);
   if (!list) ctx.error(404, "not_found", "No such list");
-  const events = await sql(
-    ctx,
-    "SELECT text, category FROM list_events WHERE list_id = ? ORDER BY position",
-    list.id,
-  ).all();
+  const [events, groups] = await Promise.all([
+    sql(ctx, "SELECT text, category FROM list_events WHERE list_id = ? ORDER BY position", list.id).all(),
+    // Only the groups the asker is in: other groups are not theirs to see.
+    sql(
+      ctx,
+      `SELECT g.id, g.name FROM list_groups lg
+       JOIN groups g ON g.id = lg.group_id
+       JOIN group_members gm ON gm.group_id = lg.group_id AND gm.player_id = ?
+       WHERE lg.list_id = ? ORDER BY g.name`,
+      player?.id ?? "", list.id,
+    ).all(),
+  ]);
   return {
     id: list.id,
     name: list.name,
     sport: list.sport,
     visibility: list.visibility,
-    groupId: list.group_id,
+    groupIds: groups.results.map((g) => g.id),
+    groupNames: groups.results.map((g) => g.name),
     mine: list.owner !== null && list.owner === player?.id,
     events: events.results,
   };
@@ -40,11 +48,13 @@ export async function PUT(ctx) {
   await ctx.db.batch([
     sql(
       ctx,
-      "UPDATE lists SET name = ?, sport = ?, visibility = ?, group_id = ?, updated = ? WHERE id = ?",
-      next.name, next.sport, next.visibility, next.groupId, now(), list.id,
+      "UPDATE lists SET name = ?, sport = ?, visibility = ?, updated = ? WHERE id = ?",
+      next.name, next.sport, next.visibility, now(), list.id,
     ),
     sql(ctx, "DELETE FROM list_events WHERE list_id = ?", list.id),
     ...eventRows(ctx, list.id, next.events),
+    sql(ctx, "DELETE FROM list_groups WHERE list_id = ?", list.id),
+    ...groupRows(ctx, list.id, next.groupIds),
   ]);
   return { id: list.id };
 }
@@ -53,6 +63,7 @@ export async function DELETE(ctx) {
   const { list } = await owned(ctx);
   await ctx.db.batch([
     sql(ctx, "DELETE FROM list_events WHERE list_id = ?", list.id),
+    sql(ctx, "DELETE FROM list_groups WHERE list_id = ?", list.id),
     sql(ctx, "DELETE FROM lists WHERE id = ?", list.id),
   ]);
 }

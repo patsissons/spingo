@@ -40,7 +40,14 @@
         <section class="panel stack" id="browse">
           <div class="row spread"><h2>Event lists</h2><button class="primary tiny" id="new">New list</button></div>
           <p class="muted small">Tap a list to see what's in it. A game draws 24 events from its list, so longer lists mean every game is different.</p>
+          <div class="row filters" id="filters" role="group" aria-label="Which lists to show">
+            <button type="button" class="tiny toggle" data-filter="builtin">Built in</button>
+            <button type="button" class="tiny toggle" data-filter="groups">My groups</button>
+            <button type="button" class="tiny toggle" data-filter="mine">Mine</button>
+            <button type="button" class="tiny toggle" data-filter="all">All</button>
+          </div>
           <ul class="list" id="lists"></ul>
+          <p class="muted small" id="noLists" hidden>No lists here. Try All.</p>
         </section>
 
         <section class="panel stack" id="editor" hidden>
@@ -58,11 +65,13 @@
                 <select name="visibility">
                   <option value="private">Only me</option>
                   <option value="public">Everyone</option>
-                  <option value="group">One of my groups</option>
                 </select>
               </label>
-              <label id="groupPick" hidden>Group <select name="groupId"></select></label>
             </div>
+            <fieldset class="checks" id="groupPick" hidden>
+              <legend>Share with my groups <span class="hint">members can use it and copy it</span></legend>
+              <div class="row" id="groupChecks"></div>
+            </fieldset>
             <div class="row spread">
               <b id="count"></b>
               <span class="row"><button type="button" class="tiny" id="add">Add event</button><button type="button" class="tiny" id="paste">Paste many</button></span>

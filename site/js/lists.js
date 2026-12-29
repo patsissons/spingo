@@ -26,41 +26,76 @@ function count() {
   $("#count").textContent = n < EVENTS_PER_GAME ? `${n} events: ${EVENTS_PER_GAME - n} more needed` : `${n} events`;
 }
 
-async function showLists() {
-  $("#editor").hidden = true;
-  $("#browse").hidden = false;
-  const { lists } = await api("/lists");
+// Which lists the page shows. "All" is every list you can use, public
+// lists by other people included; it is on exactly when the rest are off.
+const filters = { builtin: true, groups: true, mine: true };
+let allLists = [];
+
+const showsAll = () => !Object.values(filters).some(Boolean);
+
+function drawLists() {
+  const all = showsAll();
+  for (const button of $("#filters").children) {
+    const key = button.dataset.filter;
+    const on = key === "all" ? all : filters[key];
+    button.setAttribute("aria-pressed", String(on));
+    button.disabled = key === "all" && all;
+  }
+  const lists = allLists.filter((l) => all || (filters.builtin && l.visibility === "builtin") || (filters.mine && l.mine) || (filters.groups && l.groupNames.length > 0));
+  $("#noLists").hidden = lists.length > 0;
   $("#lists").replaceChildren(
     ...lists.map((l) => {
       const show = (event) => { event.preventDefault(); open(l.id).catch(report); };
+      const groups = l.groupNames.length > 1 ? `${l.groupNames[0]} +${l.groupNames.length - 1}` : l.groupNames[0];
       return h(
         "li",
         { class: "link", onclick: show },
         h("a", { class: "grow", href: `#${l.id}`, onclick: show }, l.name),
         l.sport && h("span", { class: "small muted hide-narrow" }, l.sport),
         h("span", { class: "chip" }, `${l.count} events`),
-        h("span", { class: `chip hide-narrow ${l.mine ? "good" : ""}` }, l.visibility === "builtin" ? "Built in" : l.mine ? (l.visibility === "group" ? l.groupName : l.visibility === "public" ? "Yours · public" : "Yours") : l.groupName ?? `by ${l.ownerName ?? "someone"}`),
+        groups && h("span", { class: "chip hide-narrow", title: l.groupNames.join(", ") }, groups),
+        (l.mine || !groups) && h("span", { class: `chip hide-narrow ${l.mine ? "good" : ""}` }, l.visibility === "builtin" ? "Built in" : l.mine ? (l.visibility === "public" ? "Yours · public" : "Yours") : `by ${l.ownerName ?? "someone"}`),
       );
     }),
   );
 }
 
-async function fillGroups() {
-  const groups = (await getPlayer()) ? (await api("/groups")).groups : [];
-  form.groupId.replaceChildren(...groups.map((g) => h("option", { value: g.id }, g.name)));
-  form.visibility.querySelector("[value=group]").disabled = groups.length === 0;
+$("#filters").addEventListener("click", (event) => {
+  const key = event.target.closest("button")?.dataset.filter;
+  if (!key) return;
+  // All turns the others off. Turning the last of the others off is All.
+  if (key === "all") for (const name of Object.keys(filters)) filters[name] = false;
+  else filters[key] = !filters[key];
+  drawLists();
+});
+
+async function showLists() {
+  $("#editor").hidden = true;
+  $("#browse").hidden = false;
+  allLists = (await api("/lists")).lists;
+  drawLists();
 }
+
+async function fillGroups(chosen = []) {
+  const groups = (await getPlayer()) ? (await api("/groups")).groups : [];
+  $("#groupPick").hidden = groups.length === 0;
+  $("#groupChecks").replaceChildren(
+    ...groups.map((g) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "groupIds", value: g.id, checked: chosen.includes(g.id) }), g.name)),
+  );
+}
+
+const readGroups = () => [...form.querySelectorAll("[name=groupIds]:checked")].map((box) => box.value);
 
 async function open(listId) {
   const list = listId ? await api(`/lists/${listId}`) : { name: "", sport: "", visibility: "private", mine: true, events: Array.from({ length: EVENTS_PER_GAME }, () => ({ text: "", category: "play" })) };
-  await fillGroups();
+  await fillGroups(list.groupIds ?? []);
   editing = listId ? { id: listId, mine: list.mine } : null;
   const readOnly = !list.mine;
   $("#editorTitle").textContent = !listId ? "New list" : readOnly ? list.name : "Edit list";
   $("#view").hidden = !readOnly;
   form.hidden = readOnly;
   if (readOnly) {
-    $("#viewNote").textContent = `${list.events.length} events${list.sport ? ` · ${list.sport}` : ""}. ${list.visibility === "builtin" ? "A built-in list: you can't change it, but you can copy it." : "Someone else's list: copy it to make changes."}`;
+    $("#viewNote").textContent = `${list.events.length} events${list.sport ? ` · ${list.sport}` : ""}. ${list.visibility === "builtin" ? "A built-in list: you can't change it, but you can copy it." : `Someone else's list${list.groupNames.length ? `, shared with ${list.groupNames.join(", ")}` : ""}: copy it to make changes.`}`;
     $("#viewEvents").replaceChildren(
       ...Object.entries(CATEGORY)
         .map(([key, c]) => ({ c, events: list.events.filter((e) => e.category === key) }))
@@ -70,9 +105,7 @@ async function open(listId) {
   }
   form.name.value = list.name;
   form.sport.value = list.sport;
-  form.visibility.value = list.visibility === "builtin" ? "public" : list.visibility;
-  if (list.groupId) form.groupId.value = list.groupId;
-  $("#groupPick").hidden = form.visibility.value !== "group";
+  form.visibility.value = list.visibility === "public" ? "public" : "private";
   $("#events").replaceChildren(...(readOnly ? [] : list.events.map((e) => row(e))));
   $("#remove").hidden = !listId;
   $("#duplicate").hidden = !listId;
@@ -88,7 +121,6 @@ $("#back").addEventListener("click", () => showLists().catch(report));
 for (const button of [$("#add"), $("#addBottom")])
   button.addEventListener("click", () => { const node = row(); $("#events").append(node); node.querySelector("input").focus(); count(); });
 $("#events").addEventListener("input", count);
-form.visibility.addEventListener("change", () => ($("#groupPick").hidden = form.visibility.value !== "group"));
 
 /** "Beer commercial | ad" -> { text, category }. The kind is optional. */
 const KINDS = { play: "play", field: "play", announcer: "announcer", announcers: "announcer", ad: "ad", ads: "ad", other: "other" };
@@ -130,7 +162,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
     await ensurePlayer();
-    const body = { name: form.name.value, sport: form.sport.value, visibility: form.visibility.value, groupId: form.groupId.value, events: readEvents() };
+    const body = { name: form.name.value, sport: form.sport.value, visibility: form.visibility.value, groupIds: readGroups(), events: readEvents() };
     await api(editing ? `/lists/${editing.id}` : "/lists", { method: editing ? "PUT" : "POST", body });
     toast("List saved");
     await showLists();

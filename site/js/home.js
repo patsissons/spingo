@@ -18,7 +18,7 @@ for (const [key, mode] of Object.entries(MODES)) {
 async function fillChoices() {
   const { lists } = await api("/lists");
   create.listId.replaceChildren(
-    ...lists.map((l) => h("option", { value: l.id }, `${l.name} (${l.count})${l.visibility === "builtin" ? "" : l.mine ? " · yours" : l.groupName ? ` · ${l.groupName}` : ""}`)),
+    ...lists.map((l) => h("option", { value: l.id }, `${l.name} (${l.count})${l.visibility === "builtin" ? "" : l.mine ? " · yours" : l.groupNames.length ? ` · ${l.groupNames.join(", ")}` : ""}`)),
   );
   if (!(await getPlayer())) return;
   const { groups } = await api("/groups");

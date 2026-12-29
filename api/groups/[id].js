@@ -26,9 +26,13 @@ export async function GET(ctx) {
 
 export async function DELETE(ctx) {
   const player = await requirePlayer(ctx);
-  await sql(
-    ctx,
-    "DELETE FROM group_members WHERE group_id = ? AND player_id = ?",
-    ctx.params.id, player.id,
-  ).run();
+  // Leaving also stops sharing your lists with the group.
+  await ctx.db.batch([
+    sql(ctx, "DELETE FROM group_members WHERE group_id = ? AND player_id = ?", ctx.params.id, player.id),
+    sql(
+      ctx,
+      "DELETE FROM list_groups WHERE group_id = ? AND list_id IN (SELECT id FROM lists WHERE owner = ?)",
+      ctx.params.id, player.id,
+    ),
+  ]);
 }

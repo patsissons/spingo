@@ -293,3 +293,15 @@ button.cell::before { content: ""; position: absolute; inset: 0; pointer-events:
   .chatlog a:hover { color: var(--dab); }
   .award:hover { transform: translateY(-2px); }
 }
+
+/* Toggle buttons: filled when on. A disabled one that is on stays readable. */
+button.toggle[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+button.toggle:disabled[aria-pressed="true"] { opacity: 1; cursor: default; }
+.filters { gap: 0.4rem; }
+/* A group of tick boxes. */
+.checks { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 0.4rem; }
+.checks legend { padding: 0; font-weight: 600; font-size: 0.9rem; }
+.checks .hint { font-weight: 400; color: var(--muted); }
+.check { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.7rem; border: 2px solid var(--line); border-radius: 999px; cursor: pointer; }
+.check:has(:checked) { border-color: var(--ink); }
+input[type="checkbox"] { width: 1.05rem; height: 1.05rem; padding: 0; flex: none; accent-color: var(--dab); }
