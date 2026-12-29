@@ -1,5 +1,6 @@
-import { $, ago, api, ensurePlayer, getPlayer, h, mountWho, ordinal, post, report, toast } from "./app.js";
+import { $, api, ensurePlayer, getPlayer, h, mountWho, ordinal, post, report, toast } from "./app.js";
 import { MODES, normaliseCode } from "./rules.js";
+import { ago } from "./text.js";
 
 mountWho();
 
@@ -58,7 +59,8 @@ async function fillRooms() {
         h("a", { class: "grow", href: `/room/${r.code}` }, r.title || `Room ${r.code}`),
         r.place && h("span", { class: "chip good" }, ordinal(r.place)),
         h("span", { class: `chip ${r.status === "live" ? "live" : ""}` }, r.status === "lobby" ? "Lobby" : r.status === "live" ? "Live" : "Finished"),
-        h("span", { class: "small muted" }, ago(r.created)),
+        // When it was played, or made if it has not started. Hover for the date, in this device's timezone.
+        h("span", { class: "small muted", title: new Date(r.started ?? r.created).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) }, ago(r.started ?? r.created)),
       ),
     ),
   );

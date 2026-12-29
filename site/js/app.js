@@ -216,11 +216,4 @@ export const CATEGORY = {
   other: { icon: "👀", label: "Everything else" },
 };
 
-export function ago(at) {
-  const days = Math.floor((Date.now() - at) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  return `${days} days ago`;
-}
-
 export const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : Math.min(n % 10, 4) % 4]}`;

@@ -43,3 +43,21 @@ export function linkParts(text) {
   if (plain) parts.push({ text: plain });
   return parts;
 }
+
+/**
+ * How long ago `at` was, in the largest unit that fits: "just now",
+ * "1 min ago", "3 hours ago", "2 days ago", "5 months ago", "1 year ago".
+ * It measures time that has passed, so it reads the same in every timezone.
+ */
+export function ago(at, now = Date.now()) {
+  const some = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  const mins = Math.floor((now - at) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return some(mins, "min");
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return some(hours, "hour");
+  const days = Math.floor(hours / 24);
+  if (days < 30) return some(days, "day");
+  if (days < 365) return some(Math.min(11, Math.floor(days / 30.44) || 1), "month");
+  return some(Math.floor(days / 365.25) || 1, "year");
+}
